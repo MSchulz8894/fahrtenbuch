@@ -1,6 +1,6 @@
 /* Fahrtenbuch – Offline-Speicher für die App-Oberfläche.
    Immer zuerst das Netz (damit Updates sofort ankommen), ohne Netz die gespeicherte Version. */
-const CACHE = 'fahrtenbuch-v5';
+const CACHE = 'fahrtenbuch-v7';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
