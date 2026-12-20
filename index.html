@@ -135,7 +135,8 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
 .del{display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--mu)}
 .del .ic{width:18px;height:18px}
 .tchk{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;color:var(--mu)}
-.tchk input{width:20px;height:20px;accent-color:var(--gb)}
+.tchk input{width:20px;height:20px;flex:none;accent-color:var(--gb)}
+.tchk input.trate{width:74px!important;height:auto;flex:none!important;padding:9px 8px!important;font-weight:600;text-align:right}
 .add{margin:6px 0 0}
 .add .ic{width:20px;height:20px}
 [hidden]{display:none!important}
@@ -187,7 +188,8 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
     <div class="mnav"><button type="button" id="tPrev" aria-label="Vormonat"><svg class="ic"><use href="#i-left"/></svg></button><b id="tMonth"></b><button type="button" id="tNext" aria-label="Nächster Monat"><svg class="ic"><use href="#i-right"/></svg></button></div>
     <div class="field"><div class="seg" id="tDriver"></div></div>
     <div id="tBody"></div>
-    <button class="btn primary" id="tCopy">Als Tabelle kopieren</button>
+    <button class="btn primary" id="tPdf" type="button">PDF-Abrechnung erstellen</button>
+    <button class="btn secondary" id="tCopy">Als Tabelle kopieren</button>
     <button class="btn secondary" id="tSheet">Als Tabellenblatt anlegen</button>
     <div class="hint" id="tLink"></div>
     <button class="link" id="tBack">Zurück</button>
@@ -207,12 +209,12 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
   <section id="settings" hidden>
     <h2>Einstellungen</h2>
     <div class="card"><div class="label">Personen</div>
-      <div class="hint">Kilometergeld und Tagesgeld gelten je Person für die Reisekosten.</div>
+      <div class="hint">Vor- und Nachname eintragen: In der App erscheint nur der Vorname, auf den PDFs der volle Name. Kilometergeld und Tagesgeld gelten je Person für die Reisekosten.</div>
       <div id="sePeople"></div>
       <button class="btn secondary add" id="seAddP" type="button"><svg class="ic"><use href="#i-plus"/></svg>Person hinzufügen</button>
     </div>
     <div class="card"><div class="label">Kategorien</div>
-      <div class="hint">Mit Häkchen bei „Reisekosten“ erscheinen Fahrten dieser Kategorie in der Reisekosten-Übersicht.</div>
+      <div class="hint">Mit Häkchen bei „Reisekosten“ erscheinen Fahrten dieser Kategorie in der Reisekosten-Übersicht. „km-Geld im Export“ (optional) ist der Satz, mit dem der Export einen Erstattungsbetrag ausrechnet, z. B. für den NABU.</div>
       <div id="seTypes"></div>
       <button class="btn secondary add" id="seAddT" type="button"><svg class="ic"><use href="#i-plus"/></svg>Kategorie hinzufügen</button>
     </div>
@@ -625,8 +627,11 @@ function renderStats() {
   h += '<div class="card"><div class="label">Häufigste Zwecke</div>' +
     (top.length ? bars(top, 0, null, 'z', i => i.n + '×') : '<p class="hint">Keine Fahrten für diese Auswahl.</p>') + '</div>';
   const fl = [per, F.art || 'alle Kategorien', F.driver || 'alle Personen'].join(' · ');
+  const exR = exRateNum();
   h += '<div class="card"><div class="label">Exportieren</div><div class="hint" style="margin-bottom:10px">Alle einzelnen Fahrten für: <b>' + esc(fl) + '</b>. Die Auswahl änderst du oben in den Filtern.</div>' +
-    '<button class="btn primary" type="button" id="exCopy">Als Tabelle kopieren</button>' +
+    (exR ? '<div class="hint" style="margin:-4px 0 12px">Mit Erstattungsbetrag: ' + dec(exR) + ' €/km (aus den Einstellungen).</div>' : '') +
+    '<button class="btn primary" type="button" id="exPdf">Als PDF</button>' +
+    '<button class="btn secondary" type="button" id="exCopy">Als Tabelle kopieren</button>' +
     '<button class="btn secondary" type="button" id="exSheet">Als Tabellenblatt anlegen</button><div class="hint" id="exLink"></div></div>';
   if (SD.skipped) h += '<p class="hint">' + SD.skipped + ' Einträge mit unplausiblen Kilometern oder ohne Datum sind nicht mitgezählt.</p>';
 
@@ -696,19 +701,33 @@ async function copyLater(textP) {
   } catch (e) {}
   try { return await copyText(await textP); } catch (e) { return false; }
 }
-const exFilter = () => ({ year: F.year, month: F.month, driver: F.driver, art: F.art });
+/* km-Geld für den Export: Satz der gewählten Kategorie aus den Einstellungen (nur wenn eine Kategorie gewählt ist) */
+function exRateNum() {
+  const ty = F.art && S && S.settings ? S.settings.types.filter(x => x.name === F.art)[0] : null;
+  const v = ty ? Number(ty.kmRate) : 0;
+  return isFinite(v) && v > 0 ? v : 0;
+}
+const exFilter = () => ({ year: F.year, month: F.month, driver: F.driver, art: F.art, rate: exRateNum() });
 function exportTsv(t) {
-  const rows = [['Datum', 'Fahrer', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'Kilometer', 'Start', 'Ende']];
-  t.rows.forEach(r => { const p = r.iso.split('-'); rows.push([p[2] + '.' + p[1] + '.' + p[0], r.driver, r.art, r.zweck, r.kmStart, r.kmEnde, r.km, r.start, r.ende]); });
-  rows.push(['Summe', t.rows.length + ' Fahrten', '', '', '', '', t.km, '', '']);
-  if (t.periodKm) rows.push(['Anteil an allen Fahrten im Zeitraum', '', '', '', '', '', (t.km / t.periodKm * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %', '', '']);
+  const rate = exRateNum();
+  const head = ['Datum', 'Fahrer', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'Kilometer', 'Start', 'Ende'];
+  if (rate) head.push('Betrag');
+  const rows = [head];
+  t.rows.forEach(r => { const p = r.iso.split('-'); const row = [p[2] + '.' + p[1] + '.' + p[0], r.driver, r.art, r.zweck, r.kmStart, r.kmEnde, r.km, r.start, r.ende]; if (rate) row.push(dec(r.km * rate)); rows.push(row); });
+  const sum = ['Summe', t.rows.length + ' Fahrten', '', '', '', '', t.km, '', ''];
+  if (rate) sum.push(dec(t.km * rate));
+  rows.push(sum);
   return rows.map(r => r.map(c => String(c).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
 }
 $('stBody').addEventListener('click', async e => {
-  const b = e.target.closest('#exCopy,#exSheet'); if (!b) return;
-  const label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>' + (b.id === 'exCopy' ? 'Lade …' : 'Lege an …');
+  const b = e.target.closest('#exCopy,#exSheet,#exPdf'); if (!b) return;
+  const label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>' + (b.id === 'exSheet' ? 'Lege an …' : b.id === 'exPdf' ? 'Erstelle PDF …' : 'Lade …');
   try {
-    if (b.id === 'exCopy') {
+    if (b.id === 'exPdf') {
+      const [t] = await Promise.all([call('getExport', exFilter()), pdfLib()]);
+      if (!t.rows.length) toast('Keine Fahrten für diese Auswahl', true);
+      else pdfDone(await exportPdf(t));
+    } else if (b.id === 'exCopy') {
       const tp = call('getExport', exFilter());
       const textP = tp.then(t => { if (!t.rows.length) throw new Error('Keine Fahrten für diese Auswahl'); return exportTsv(t); });
       const ok = await copyLater(textP);
@@ -825,7 +844,7 @@ function openSettings() {
 }
 function renderSettings() {
   $('sePeople').innerHTML = SE.drivers.map((d, i) =>
-    '<div class="pcard"><div class="prow"><input type="text" class="pname" data-i="' + i + '" value="' + esc(d.name) + '" placeholder="Name" aria-label="Name">' +
+    '<div class="pcard"><div class="prow"><input type="text" class="pname" data-i="' + i + '" value="' + esc(d.name) + '" placeholder="Vor- und Nachname" aria-label="Vor- und Nachname" autocomplete="off">' +
     '<button type="button" class="del" data-del="p" data-i="' + i + '" aria-label="Person entfernen">' + ICX + '</button></div>' +
     '<div class="pgrid">' +
     '<label>Kilometergeld (€/km)<input type="text" inputmode="decimal" data-p="' + i + '" data-k="kmRate" value="' + esc(d.kmRate === '' || d.kmRate == null || isNaN(d.kmRate) ? numTxt(d.kmRate) : Number(d.kmRate).toFixed(2).replace('.', ',')) + '"></label>' +
@@ -833,9 +852,10 @@ function renderSettings() {
     '<label>Tagesgeld (€)<input type="text" inputmode="decimal" data-p="' + i + '" data-k="mealBonus" value="' + esc(numTxt(d.mealBonus)) + '"></label>' +
     '</div></div>').join('');
   $('seTypes').innerHTML = SE.types.map((t, i) =>
-    '<div class="trow"><input type="text" class="tname" data-i="' + i + '" value="' + esc(t.name) + '" placeholder="Kategorie" aria-label="Kategorie">' +
-    '<label class="tchk"><input type="checkbox" class="ttravel" data-i="' + i + '"' + (t.travel ? ' checked' : '') + '>Reisekosten</label>' +
-    '<button type="button" class="del" data-del="t" data-i="' + i + '" aria-label="Kategorie entfernen">' + ICX + '</button></div>').join('');
+    '<div class="pcard"><div class="trow" style="margin:0"><input type="text" class="tname" data-i="' + i + '" value="' + esc(t.name) + '" placeholder="Kategorie" aria-label="Kategorie">' +
+    '<button type="button" class="del" data-del="t" data-i="' + i + '" aria-label="Kategorie entfernen">' + ICX + '</button></div>' +
+    '<div class="trow" style="margin:12px 0 0"><label class="tchk"><input type="checkbox" class="ttravel" data-i="' + i + '"' + (t.travel ? ' checked' : '') + '>Zählt für Reisekosten</label></div>' +
+    '<div class="trow" style="margin:8px 0 0"><label class="tchk">km-Geld im Export<input type="text" inputmode="decimal" class="trate" data-i="' + i + '" value="' + esc(t.kmRate ? Number(t.kmRate).toFixed(2).replace('.', ',') : '') + '" placeholder="–"> €/km</label></div></div>').join('');
   $('seMax').value = SE.maxTrip;
 }
 function collectSettings() {
@@ -843,6 +863,7 @@ function collectSettings() {
   document.querySelectorAll('#sePeople [data-k]').forEach(el => SE.drivers[el.dataset.p][el.dataset.k] = el.value);
   document.querySelectorAll('#seTypes .tname').forEach(el => SE.types[el.dataset.i].name = el.value);
   document.querySelectorAll('#seTypes .ttravel').forEach(el => SE.types[el.dataset.i].travel = el.checked);
+  document.querySelectorAll('#seTypes .trate').forEach(el => SE.types[el.dataset.i].kmRate = el.value);
   SE.maxTrip = $('seMax').value;
 }
 $('settings').addEventListener('click', e => {
@@ -862,7 +883,7 @@ $('seAddP').onclick = () => {
 };
 $('seAddT').onclick = () => {
   collectSettings();
-  SE.types.push({ name: '', travel: false });
+  SE.types.push({ name: '', travel: false, kmRate: '' });
   renderSettings();
   const inputs = document.querySelectorAll('#seTypes .tname'); inputs[inputs.length - 1].focus();
 };
@@ -880,6 +901,164 @@ $('seSave').onclick = async () => {
 };
 $('seBack').onclick = renderHome;
 $('gear').onclick = openSettings;
+
+/* ---------- PDF (wird erst bei Bedarf geladen, läuft komplett auf dem Handy) ---------- */
+let pdfLibP = null;
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => { pdfLibP = null; rej(new Error('PDF-Modul konnte nicht geladen werden. Bist du online?')); };
+    document.head.appendChild(s);
+  });
+}
+function pdfLib() {
+  return pdfLibP = pdfLibP || loadScript('jspdf.umd.min.js').then(() => loadScript('jspdf.plugin.autotable.min.js')).then(() => window.jspdf.jsPDF);
+}
+const GREEN = [30, 107, 63], LIGHT = [227, 240, 231];
+/* Voller Name aus den Einstellungen für die PDFs (in der App wird nur der Vorname gezeigt) */
+const fullNameOf = n => { const d = S && S.settings ? S.settings.drivers.filter(x => String(x.name).trim().split(/\s+/)[0] === n)[0] : null; return (d && d.name) || n; };
+const fileSafe = s => String(s).replace(/[^A-Za-z0-9äöüÄÖÜß_-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+const eur = n => dec(n) + ' €';
+const todayDe = () => { const d = new Date(); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear(); };
+function pdfFooter(doc) {
+  const n = doc.getNumberOfPages(), w = doc.internal.pageSize.getWidth(), hgt = doc.internal.pageSize.getHeight();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120);
+    doc.text('Erstellt am ' + todayDe() + ' mit dem Fahrtenbuch', 14, hgt - 8);
+    doc.text('Seite ' + i + ' von ' + n, w - 14, hgt - 8, { align: 'right' });
+  }
+  doc.setTextColor(0);
+}
+/* Teilen-Menü auf dem Handy (Mail, WhatsApp, Drive, „In Dateien speichern“), sonst normaler Download */
+async function deliverPdf(doc, filename) {
+  const blob = doc.output('blob');
+  if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare) {
+    try {
+      const file = new File([blob], filename, { type: 'application/pdf' });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: filename }); return 'shared'; }
+    } catch (e) { if (e && e.name === 'AbortError') return 'aborted'; }
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return 'downloaded';
+}
+/* Ausfüllbare Felder für Anschrift, Kontakt und Bankverbindung – werden nur im PDF ausgefüllt, nicht in der App gespeichert */
+function formBlock(doc, y, left, right) {
+  const w = right - left, colR = left + w * 0.52, H = 7.5;
+  const field = (name, x, yy, ww, hh, multi) => {
+    doc.setDrawColor(190); doc.setFillColor(248, 250, 248); doc.roundedRect(x, yy, ww, hh, 1.2, 1.2, 'FD');
+    const f = new doc.AcroFormTextField();
+    f.fieldName = name; f.Rect = [x + 0.6, yy + 0.4, ww - 1.2, hh - 0.8]; f.fontSize = 10; f.multiline = !!multi; f.value = '';
+    doc.addField(f);
+  };
+  const label = (t, x, yy) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110); doc.text(t, x, yy); doc.setTextColor(0); };
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Angaben für die Erstattung', left, y);
+  const tw = doc.getTextWidth('Angaben für die Erstattung');
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110);
+  doc.text('Felder am PC oder Handy ausfüllen, oder ausdrucken und von Hand eintragen', left + tw + 4, y); doc.setTextColor(0);
+  y += 6;
+  label('Anschrift', left, y); label('Telefon / E-Mail', colR, y);
+  field('Anschrift', left, y + 1.5, colR - left - 6, H * 2 + 6.5, true);
+  field('Telefon_EMail', colR, y + 1.5, right - colR, H);
+  label('Kontoinhaber/in', colR, y + H + 6.5);
+  field('Kontoinhaber', colR, y + H + 8, right - colR, H);
+  y += 2 * H + 14;
+  label('IBAN', left, y); label('BIC (optional)', colR, y);
+  field('IBAN', left, y + 1.5, colR - left - 6, H);
+  field('BIC', colR, y + 1.5, right - colR, H);
+  return y + H + 6;
+}
+function pdfDone(r) { if (r !== 'aborted') toast(r === 'shared' ? 'PDF erstellt' : 'PDF heruntergeladen'); }
+
+async function travelPdf() {
+  const jsPDF = await pdfLib();
+  const t = TR.data, days = t.days;
+  const km = days.reduce((s, x) => s + x.km, 0), hrs = days.reduce((s, x) => s + (x.hours || 0), 0);
+  const kmEur = days.reduce((s, x) => s + x.kmEur, 0), bon = days.reduce((s, x) => s + x.bonus, 0), nb = days.filter(x => x.bonus).length;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Reisekostenabrechnung', 14, 20);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+  doc.text(['Name: ' + fullNameOf(TR.driver), 'Zeitraum: ' + MONL[TR.m - 1] + ' ' + TR.y,
+    'Kilometergeld: ' + dec(t.kmRate) + ' €/km  ·  Tagesgeld: ' + eur(t.mealBonus) + ' bei mehr als ' + String(t.mealHours).replace('.', ',') + ' Std.'], 14, 29, { lineHeightFactor: 1.45 });
+  doc.autoTable({
+    startY: 47, margin: { left: 14, right: 14 }, theme: 'grid',
+    head: [['Datum', 'Projekt / Ort', 'Start', 'Ende', 'Std.', 'km', 'Km-Geld', 'Tagesgeld', 'Gesamt']],
+    body: days.map(x => {
+      const p = x.iso.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
+      return [WD[dt.getDay()] + ' ' + p[2] + '.' + p[1] + '.', x.ort || '–', x.start || '–', x.ende || '–', x.hours == null ? '–' : dec(x.hours),
+        fmt(x.km), eur(x.kmEur), x.bonus ? eur(x.bonus) : '', eur(x.kmEur + x.bonus)];
+    }),
+    foot: [['Summe', days.length + ' Tage', '', '', dec(hrs), fmt(km), eur(kmEur), eur(bon), eur(kmEur + bon)]],
+    styles: { fontSize: 8.5, cellPadding: 1.8, lineColor: [215, 222, 217], lineWidth: 0.2 },
+    headStyles: { fillColor: GREEN, textColor: 255 }, footStyles: { fillColor: LIGHT, textColor: 20, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 19 }, 2: { halign: 'center', cellWidth: 12 }, 3: { halign: 'center', cellWidth: 12 }, 4: { halign: 'right', cellWidth: 12 },
+      5: { halign: 'right', cellWidth: 13 }, 6: { halign: 'right', cellWidth: 19 }, 7: { halign: 'right', cellWidth: 19 }, 8: { halign: 'right', cellWidth: 20 } }
+  });
+  let y = doc.lastAutoTable.finalY + 10;
+  if (y > 250) { doc.addPage(); y = 20; }
+  doc.setFontSize(10.5);
+  doc.text('Kilometergeld: ' + fmt(km) + ' km × ' + dec(t.kmRate) + ' € = ' + eur(kmEur), 14, y);
+  doc.text('Tagesgeld: ' + nb + ' × ' + eur(t.mealBonus) + ' = ' + eur(bon), 14, y + 6);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5);
+  doc.text('Erstattungsbetrag: ' + eur(kmEur + bon), 14, y + 14);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+  doc.text('Bitte den Betrag von ' + eur(kmEur + bon) + ' auf das unten angegebene Konto überweisen.', 14, y + 21);
+  y += 32;
+  if (y > 205) { doc.addPage(); y = 20; }
+  y = formBlock(doc, y, 14, 196);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  y += 18; doc.setDrawColor(120); doc.line(14, y, 90, y); doc.line(120, y, 196, y);
+  doc.text('Datum, Unterschrift', 14, y + 5); doc.text('Geprüft / genehmigt', 120, y + 5);
+  pdfFooter(doc);
+  return deliverPdf(doc, 'Reisekosten_' + TR.y + '-' + pad(TR.m) + '_' + fileSafe(TR.driver) + '.pdf');
+}
+
+async function exportPdf(t) {
+  const jsPDF = await pdfLib();
+  const rate = exRateNum();
+  const per = F.year === 0 ? 'Alle Jahre' + (F.month ? ' · ' + MONL[F.month - 1] : '') : (F.month ? MONL[F.month - 1] + ' ' + F.year : String(F.year));
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Fahrtenbuch – Auszug', 14, 20);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+  doc.text(['Zeitraum: ' + per, 'Kategorie: ' + (F.art || 'alle') + '   ·   Person: ' + (F.driver ? fullNameOf(F.driver) : 'alle')], 14, 29, { lineHeightFactor: 1.45 });
+  doc.autoTable({
+    startY: 41, margin: { left: 14, right: 14 }, theme: 'grid',
+    head: [['Datum', 'Fahrer', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'km', 'Zeit'].concat(rate ? ['Betrag'] : [])],
+    body: t.rows.map(r => { const p = r.iso.split('-'); return [p[2] + '.' + p[1] + '.' + p[0], r.driver, r.art, r.zweck || '–', fmt(r.kmStart), fmt(r.kmEnde), fmt(r.km), r.start && r.ende ? r.start + '–' + r.ende : (r.start || '–')].concat(rate ? [eur(r.km * rate)] : []); }),
+    foot: [['Summe', t.rows.length + ' Fahrten', '', '', '', '', fmt(t.km), ''].concat(rate ? [eur(t.km * rate)] : [])],
+    styles: { fontSize: 8.5, cellPadding: 1.8, lineColor: [215, 222, 217], lineWidth: 0.2 },
+    headStyles: { fillColor: GREEN, textColor: 255 }, footStyles: { fillColor: LIGHT, textColor: 20, fontStyle: 'bold' },
+    columnStyles: rate
+      ? { 0: { cellWidth: 19 }, 1: { cellWidth: 18 }, 2: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 16 }, 5: { halign: 'right', cellWidth: 16 }, 6: { halign: 'right', cellWidth: 11 }, 7: { halign: 'center', cellWidth: 21 }, 8: { halign: 'right', cellWidth: 17 } }
+      : { 0: { cellWidth: 20 }, 1: { cellWidth: 18 }, 2: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 17 }, 5: { halign: 'right', cellWidth: 17 }, 6: { halign: 'right', cellWidth: 12 }, 7: { halign: 'center', cellWidth: 22 } }
+  });
+  let y = doc.lastAutoTable.finalY + 10;
+  if (rate) {
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+    doc.text('Kilometergeld: ' + fmt(t.km) + ' km × ' + dec(rate) + ' € = ' + eur(t.km * rate), 14, y);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5);
+    doc.text('Erstattungsbetrag: ' + eur(t.km * rate), 14, y + 8);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+    doc.text('Bitte den Betrag von ' + eur(t.km * rate) + ' auf das unten angegebene Konto überweisen.', 14, y + 15);
+    y += 22;
+  }
+  y += 4;
+  if (y > 205) { doc.addPage(); y = 20; }
+  y = formBlock(doc, y, 14, 196);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setDrawColor(120);
+  y += 18; doc.line(14, y, 90, y); doc.line(120, y, 196, y);
+  doc.text('Datum, Unterschrift', 14, y + 5); doc.text('Geprüft / erstattet', 120, y + 5);
+  pdfFooter(doc);
+  return deliverPdf(doc, 'Fahrtenbuch_' + fileSafe(per) + (F.art ? '_' + fileSafe(F.art) : '') + (F.driver ? '_' + fileSafe(F.driver) : '') + '.pdf');
+}
+$('tPdf').onclick = async () => {
+  if (!TR.data || !TR.data.days.length) return toast('Keine Arbeitsfahrten in diesem Monat', true);
+  const b = $('tPdf'), label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>Erstelle PDF …';
+  try { pdfDone(await travelPdf()); } catch (err) { toast(err.message || String(err), true); }
+  finally { b.disabled = false; b.textContent = label; }
+};
 
 /* ---------- Wer bin ich? ---------- */
 function askWho() {

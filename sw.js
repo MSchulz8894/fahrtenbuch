@@ -1,7 +1,7 @@
 /* Fahrtenbuch – Offline-Speicher für die App-Oberfläche.
    Immer zuerst das Netz (damit Updates sofort ankommen), ohne Netz die gespeicherte Version. */
-const CACHE = 'fahrtenbuch-v7';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const CACHE = 'fahrtenbuch-v16';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './jspdf.umd.min.js', './jspdf.plugin.autotable.min.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
