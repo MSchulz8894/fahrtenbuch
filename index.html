@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fahrtenbuch</title>
+<meta name="theme-color" content="#1e6b3f" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c100e" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;650;700;750;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:#f4f5f2;--card:#fff;--tx:#121614;--mu:#69716c;--line:#e2e6e3;--soft:#eef1ee;
+  --g:#1e6b3f;--gb:#1e6b3f;--g2:#e3f0e7;--red:#d7263d;--warn:#a65300;--err:#c62828;
+  --sh:0 1px 2px rgba(16,24,20,.04),0 8px 24px rgba(16,24,20,.06);--r:20px}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c100e;--card:#161b18;--tx:#edf1ee;--mu:#98a29c;--line:#29302c;--soft:#1e2521;
+  --g:#5cc48a;--gb:#2b8a52;--g2:#16291e;--warn:#f0a050;--err:#ff6b6b;--sh:0 1px 2px rgba(0,0,0,.4)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);-webkit-tap-highlight-color:transparent;font-feature-settings:"cv11","ss01"}
+button{font:inherit;cursor:pointer;color:inherit}
+.ic{width:22px;height:22px;flex:none;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+header h1{margin:0}
+.brand{display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 2px;font-size:19px;font-weight:750;letter-spacing:-.02em}
+.brand i{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--gb);color:#fff}
+.brand i .ic{width:20px;height:20px}
+.chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:7px 13px 7px 10px;background:var(--card);font-size:15px;font-weight:600}
+.chip .ic{width:18px;height:18px;color:var(--mu)}
+main{padding:8px 16px calc(96px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
+section{animation:in .24s cubic-bezier(.2,.8,.2,1)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+h2{margin:10px 0 18px;font-size:28px;line-height:1.1;font-weight:800;letter-spacing:-.03em}
+.card{background:var(--card);border-radius:var(--r);padding:18px;margin-bottom:14px;box-shadow:var(--sh)}
+.label{font-size:14px;font-weight:600;color:var(--mu);margin-bottom:4px}
+.big{font-size:34px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.hero{border-radius:24px;padding:20px 22px;margin-bottom:14px;background:linear-gradient(150deg,#1d4d31,#0e2619);color:#fff;box-shadow:var(--sh)}
+.hero .label{color:rgba(255,255,255,.7)}
+.hero .big{font-size:42px;color:#fff;line-height:1.1}
+.open{background:var(--g2);box-shadow:none;border:1px solid color-mix(in srgb,var(--g) 25%,transparent)}
+.open .label{color:var(--g)}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:18px;padding:17px;font-size:18px;font-weight:700;margin-bottom:12px;letter-spacing:-.01em;transition:transform .12s,box-shadow .2s}
+.btn:active{transform:scale(.98)}
+.primary{background:var(--gb);color:#fff;box-shadow:0 8px 20px color-mix(in srgb,var(--gb) 35%,transparent)}
+.secondary{background:var(--card);color:var(--tx);border:1px solid var(--line);box-shadow:var(--sh)}
+.secondary .ic{color:var(--g)}
+.link{background:none;border:0;color:var(--mu);text-decoration:underline;text-underline-offset:3px;padding:10px;width:100%}
+.btn:disabled{opacity:.55}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+li:last-child{border:0}
+li small{color:var(--mu)}
+.rk{display:grid;place-items:center;width:52px;height:46px;border-radius:14px;background:var(--soft);font-weight:800;font-size:16px;line-height:1;font-variant-numeric:tabular-nums}
+.rk small{font-size:11px;font-weight:600;margin-top:2px}
+.photo{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--g) 60%,transparent);border-radius:var(--r);padding:24px;color:var(--g);font-weight:700;font-size:18px;background:var(--g2);margin-bottom:10px}
+.photo .ic{width:26px;height:26px}
+.photo input{display:none}
+#thumb{width:100%;max-height:170px;object-fit:contain;border-radius:14px;background:#000;margin-bottom:6px}
+.field{margin-bottom:14px}
+.field>label{display:block;font-size:14px;font-weight:600;color:var(--mu);margin-bottom:6px}
+input[type=text],input[type=date],input[type=time]{width:100%;font:inherit;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--tx);-webkit-appearance:none}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.kmin{font-size:28px!important;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hint{font-size:14px;color:var(--mu);min-height:1.2em;margin-top:5px}
+.warn{color:var(--warn)}.err{color:var(--err)}
+.seg{display:flex;gap:6px;background:var(--soft);padding:4px;border-radius:16px}
+.seg button{flex:1;padding:12px 4px;border:0;border-radius:12px;background:none;font-weight:650;color:var(--mu);transition:background .15s,color .15s}
+.seg button.on{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+#segArt button.on,#segDriver button.on,#tDriver button.on{background:var(--gb);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.chips button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font-size:14px}
+.row2{display:flex;gap:10px}.row2>*{flex:1}
+details{margin:4px 0 14px}summary{color:var(--mu);padding:6px 0;font-weight:600}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;display:flex;align-items:center;gap:10px;background:var(--tx);color:var(--bg);padding:14px 16px;border-radius:16px;opacity:0;transform:translateY(16px) scale(.98);transition:.25s;pointer-events:none;z-index:20;font-weight:600}
+#toast.show{opacity:1;transform:none}#toast.show.err{background:var(--err);color:#fff}
+#toast .ok{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--gb);color:#fff;flex:none;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+#toast .ok .ic{width:16px;height:16px;stroke-width:3}
+@keyframes pop{from{transform:scale(.3)}to{transform:none}}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;z-index:30}
+.sheet{background:var(--card);width:100%;padding:22px 16px calc(28px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;animation:in .25s}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--g);border-radius:50%;animation:s 1s linear infinite;vertical-align:-3px;margin-right:6px}
+.primary .spin{border-color:rgba(255,255,255,.4);border-top-color:#fff}
+.hero .spin{border-color:rgba(255,255,255,.3);border-top-color:#fff}
+@keyframes s{to{transform:rotate(360deg)}}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.filters select{flex:1;font:inherit;font-size:15px;font-weight:600;padding:11px 8px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--tx)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:var(--sh)}
+.kpi b{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--mu);font-size:13px;font-weight:600}
+.ch-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.toggle{display:flex;gap:2px;background:var(--soft);border-radius:12px;padding:3px}
+.toggle button{white-space:nowrap;border:0;background:none;padding:6px 11px;border-radius:9px;font-size:13px;font-weight:600;color:var(--mu)}
+.toggle button.on{background:var(--card);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--mu);margin-bottom:4px}
+.sw{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.chart svg{display:block;width:100%;height:auto;touch-action:pan-y}
+.chart .ax{font-size:10px;fill:var(--mu)}.chart .lab{font-size:11px;font-weight:700;fill:var(--tx)}
+.chart line{stroke:var(--line)}.chart circle{stroke:var(--card)}
+.hb{display:block;width:100%;text-align:left;background:none;border:0;padding:7px 0}
+.hbl{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
+.hbl span:last-child{color:var(--mu);font-variant-numeric:tabular-nums}
+.hbt{display:block;height:8px;background:var(--soft);border-radius:4px;overflow:hidden}
+.hbf{display:block;height:100%;background:var(--gb);border-radius:4px}
+.hb.dim{opacity:.4}.hb.on .hbl span:first-child{font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:8px}
+th,td{padding:5px 4px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+.mnav{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.mnav b{flex:1;text-align:center;font-size:18px}
+.mnav button{display:grid;place-items:center;width:46px;height:44px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.day{padding:12px 0;border-bottom:1px solid var(--line)}.day:last-child{border:0}
+.day .top{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.day .sub{color:var(--mu);font-size:14px;font-variant-numeric:tabular-nums}
+.bonus{color:var(--g);font-weight:800}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;justify-content:center;gap:4px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 88%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+nav.tabs button{flex:1;max-width:160px;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:none;padding:6px 4px;font-size:12px;font-weight:650;color:var(--mu)}
+nav.tabs button span{display:grid;place-items:center;width:56px;height:30px;border-radius:999px;transition:background .2s}
+nav.tabs button.on{color:var(--tx)}
+nav.tabs button.on span{background:var(--g2);color:var(--g)}
+.hright{display:flex;align-items:center;gap:8px}
+.iconbtn{display:grid;place-items:center;width:40px;height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mu)}
+.iconbtn .ic{width:20px;height:20px}
+.pcard{border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0}
+.prow,.trow{display:flex;gap:8px;align-items:center}
+.trow{margin:8px 0}
+.prow input,.trow input[type=text]{flex:1;font-weight:700}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.pgrid label{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:1.25;color:var(--mu);font-weight:600}
+.pgrid input{margin-top:5px;padding:11px 10px!important;font-variant-numeric:tabular-nums}
+.del{display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--mu)}
+.del .ic{width:18px;height:18px}
+.tchk{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;color:var(--mu)}
+.tchk input{width:20px;height:20px;accent-color:var(--gb)}
+.add{margin:6px 0 0}
+.add .ic{width:20px;height:20px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17h14M3 13l2-5.2A2 2 0 0 1 6.9 6.5h10.2a2 2 0 0 1 1.9 1.3L21 13v4a1 1 0 0 1-1 1h-1.5M3 13v4a1 1 0 0 0 1 1h1.5M3 13h18"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V7M17 16v-8"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+</svg>
+<header><h1><button class="brand" id="brand" type="button" aria-label="Zur Startseite"><i><svg class="ic"><use href="#i-car"/></svg></i>Fahrtenbuch</button></h1><div class="hright"><button class="chip" id="who"><svg class="ic"><use href="#i-user"/></svg><span id="whoName">…</span></button><button class="iconbtn" id="gear" type="button" aria-label="Einstellungen"><svg class="ic"><use href="#i-gear"/></svg></button></div></header>
+
+<main>
+  <section id="home">
+    <div class="hero">
+      <div class="label">Kilometerstand</div>
+      <div class="big" id="lastKm"><span class="spin"></span></div>
+    </div>
+    <div class="card open" id="openBox" hidden></div>
+    <button class="btn primary" id="bStart" hidden><svg class="ic"><use href="#i-play"/></svg>Losfahren</button>
+    <button class="btn primary" id="bEnd" hidden><svg class="ic"><use href="#i-flag"/></svg>Angekommen</button>
+    <button class="btn secondary" id="bLate" type="button" hidden><svg class="ic"><use href="#i-pen"/></svg>Fahrt nachtragen</button>
+    <button class="link" id="bCancel" hidden>Gestartete Fahrt verwerfen</button>
+    <div class="card"><div class="label">Letzte Fahrten</div><ul id="recent"></ul></div>
+  </section>
+
+  <section id="stats" hidden>
+    <h2>Statistik</h2>
+    <div class="filters"><select id="fDriver" aria-label="Person"></select><select id="fArt" aria-label="Kategorie"></select><select id="fYear" aria-label="Jahr"></select><select id="fMonth" aria-label="Monat"></select></div>
+    <div id="stBody"></div>
+    <button class="link" id="stBack">Zurück</button>
+  </section>
+
+  <section id="travel" hidden>
+    <h2>Reisekosten</h2>
+    <div class="mnav"><button type="button" id="tPrev" aria-label="Vormonat"><svg class="ic"><use href="#i-left"/></svg></button><b id="tMonth"></b><button type="button" id="tNext" aria-label="Nächster Monat"><svg class="ic"><use href="#i-right"/></svg></button></div>
+    <div class="field"><div class="seg" id="tDriver"></div></div>
+    <div id="tBody"></div>
+    <button class="btn primary" id="tCopy">Als Tabelle kopieren</button>
+    <button class="btn secondary" id="tSheet">Als Tabellenblatt anlegen</button>
+    <div class="hint" id="tLink"></div>
+    <button class="link" id="tBack">Zurück</button>
+  </section>
+
+  <section id="setup" hidden>
+    <h2>Willkommen</h2>
+    <p class="hint" style="margin:-6px 0 16px">Verbinde die App einmalig mit eurer Fahrtenbuch-Tabelle.</p>
+    <div class="card">
+      <div class="field"><label for="suApi">Server-Adresse</label><input type="text" id="suApi" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><label for="suKey">Zugangsschlüssel</label><input type="text" id="suKey" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <button class="btn primary" id="suGo" type="button">Verbinden</button>
+    </div>
+    <p class="hint">Beides findest du in der Google-Tabelle: Server-Adresse unter Apps Script → Bereitstellen → Bereitstellungen verwalten, den Schlüssel im Menü „Fahrtenbuch-App → Zugangsschlüssel anzeigen“. Wenn dir jemand einen Einrichtungslink geschickt hat, öffne einfach den.</p>
+  </section>
+
+  <section id="settings" hidden>
+    <h2>Einstellungen</h2>
+    <div class="card"><div class="label">Personen</div>
+      <div class="hint">Kilometergeld und Tagesgeld gelten je Person für die Reisekosten.</div>
+      <div id="sePeople"></div>
+      <button class="btn secondary add" id="seAddP" type="button"><svg class="ic"><use href="#i-plus"/></svg>Person hinzufügen</button>
+    </div>
+    <div class="card"><div class="label">Kategorien</div>
+      <div class="hint">Mit Häkchen bei „Reisekosten“ erscheinen Fahrten dieser Kategorie in der Reisekosten-Übersicht.</div>
+      <div id="seTypes"></div>
+      <button class="btn secondary add" id="seAddT" type="button"><svg class="ic"><use href="#i-plus"/></svg>Kategorie hinzufügen</button>
+    </div>
+    <div class="card"><div class="label">Sonstiges</div>
+      <div class="field"><label for="seMax">Nachfragen, wenn eine Fahrt länger ist als (km)</label><input type="text" id="seMax" inputmode="numeric"></div>
+    </div>
+    <div class="card"><div class="label">Geräte</div>
+      <div class="hint">Mit dem Einrichtungslink verbindet sich ein weiteres Handy mit einem Tipp. Nur privat weitergeben, er enthält euren Zugangsschlüssel.</div>
+      <button class="btn secondary add" id="seLink" type="button">Einrichtungslink kopieren</button>
+      <button class="btn secondary add" id="seNfc" type="button">Link für NFC-Sticker kopieren</button>
+      <button class="link" id="seLogout" type="button">Dieses Gerät abmelden</button>
+    </div>
+    <p class="hint">Umbenennen oder Entfernen ändert bereits eingetragene Fahrten in der Tabelle nicht.</p>
+    <button class="btn primary" id="seSave" type="button">Speichern</button>
+    <button class="link" id="seBack" type="button">Abbrechen</button>
+  </section>
+
+  <section id="form" hidden>
+    <h2 id="fTitle"></h2>
+    <label class="photo"><svg class="ic"><use href="#i-camera"/></svg><span id="photoTxt">Tacho fotografieren</span><input type="file" accept="image/*" capture="environment" id="photo"></label>
+    <img id="thumb" hidden alt="">
+    <div class="hint" id="ocr"></div>
+    <div class="chips" id="cands"></div>
+
+    <div class="field" id="fKmStart"><label>km-Start</label><input type="text" inputmode="numeric" class="kmin" id="kmStart" autocomplete="off"><div class="hint" id="hStart"></div></div>
+    <div class="field" id="fKmEnd"><label>km-Ende</label><input type="text" inputmode="numeric" class="kmin" id="kmEnd" autocomplete="off" placeholder="Foto oder letzte Ziffern"><div class="hint" id="hEnd"></div></div>
+
+    <div class="field"><label>Fahrer</label><div class="seg" id="segDriver"></div></div>
+
+    <div id="endOnly">
+      <div class="field"><label>Art der Fahrt</label><div class="seg" id="segArt"></div></div>
+      <div class="field"><label>Zweck</label>
+        <input type="text" id="zweck" list="zl" placeholder="tippen oder 🎤 auf der Tastatur" autocomplete="off">
+        <datalist id="zl"></datalist>
+        <div class="chips" id="pchips"></div>
+      </div>
+      <details id="det"><summary>Datum &amp; Uhrzeit</summary>
+        <div class="field"><label>Datum</label><input type="date" id="date"></div>
+        <div class="row2">
+          <div class="field"><label>Start</label><input type="time" id="tStart"></div>
+          <div class="field"><label>Ende</label><input type="time" id="tEnd"></div>
+        </div>
+      </details>
+    </div>
+
+    <button class="btn primary" id="bSave">Speichern</button>
+    <button class="link" id="bBack">Abbrechen</button>
+  </section>
+</main>
+
+<div class="overlay" id="pick" hidden><div class="sheet">
+  <h2 style="margin-top:0">Wer benutzt dieses Handy?</h2>
+  <div id="pickBtns"></div>
+  <p class="hint">Wird nur auf diesem Gerät gespeichert und lässt sich oben rechts ändern.</p>
+</div></div>
+<nav class="tabs" id="tabs">
+  <button type="button" id="nHome" class="on"><span><svg class="ic"><use href="#i-home"/></svg></span>Start</button>
+  <button type="button" id="nStats"><span><svg class="ic"><use href="#i-chart"/></svg></span>Statistik</button>
+  <button type="button" id="nTravel"><span><svg class="ic"><use href="#i-receipt"/></svg></span>Reisekosten</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let S = null, mode = null, me = null;
+const sel = { driver: null, art: null };
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+const fmt = n => (n == null || isNaN(n)) ? '–' : Number(n).toLocaleString('de-DE');
+const digits = s => String(s || '').replace(/\D/g, '');
+const pad = n => String(n).padStart(2, '0');
+const nowTime = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* Verbindung zum Apps Script (Server-Adresse + Zugangsschlüssel liegen nur auf diesem Gerät) */
+async function call(fn, ...args) {
+  const api = store.get('fb_api'), key = store.get('fb_key');
+  if (!api || !key) throw new Error('App ist noch nicht verbunden.');
+  let res;
+  try {
+    res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: key, fn: fn, args: args }), redirect: 'follow' });
+  } catch (e) { throw new Error('Keine Verbindung zum Server. Bist du online?'); }
+  let j;
+  try { j = await res.json(); } catch (e) { throw new Error('Unerwartete Antwort vom Server. Ist die Bereitstellung auf „Ausführen als: Ich“ und „Zugriff: Jeder“ gestellt?'); }
+  if (!j.ok) throw new Error(j.error || 'Unbekannter Fehler');
+  return j.result;
+}
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+function toast(msg, err) {
+  const t = $('toast');
+  t.innerHTML = (err ? '' : '<span class="ok"><svg class="ic"><use href="#i-check"/></svg></span>') + '<span>' + esc(msg) + '</span>';
+  t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = '', err ? 5000 : 2800);
+}
+
+/* Kurzeingabe: nur die letzten Ziffern tippen, z. B. „950“ → 238.950 (nächster Stand ab ref) */
+function complete(raw, ref) {
+  const d = digits(raw); if (!d) return null;
+  const n = Number(d);
+  if (!ref || d.length >= String(ref).length) return n;
+  const p = Math.pow(10, d.length);
+  let c = Math.floor(ref / p) * p + n;
+  if (c < ref) c += p;
+  return c;
+}
+function vals() {
+  const ks = complete($('kmStart').value, S.lastKm);
+  const ke = complete($('kmEnd').value, ks || S.lastKm);
+  return { ks, ke };
+}
+
+/* ---------- Startseite ---------- */
+/* Ansicht wechseln + untere Navigation */
+function view(name) {
+  ['home', 'form', 'stats', 'travel', 'settings', 'setup'].forEach(v => $(v).hidden = v !== name);
+  $('tabs').hidden = name === 'form' || name === 'setup';
+  $('who').hidden = $('gear').hidden = name === 'setup';
+  [['nHome', 'home'], ['nStats', 'stats'], ['nTravel', 'travel']].forEach(x => $(x[0]).classList.toggle('on', x[1] === name));
+  window.scrollTo(0, 0);
+}
+function renderHome() {
+  mode = null; view('home');
+  $('lastKm').textContent = S.lastKm ? fmt(S.lastKm) + ' km' : '–';
+  const o = S.open;
+  $('openBox').hidden = !o; $('bEnd').hidden = !o; $('bCancel').hidden = !o;
+  $('bStart').hidden = !!o; $('bLate').hidden = !!o;
+  if (o) $('openBox').innerHTML = '<div class="label">Fahrt läuft</div><b>' + esc(o.driver) + '</b> · seit ' +
+    esc(o.startTime || '?') + ' Uhr<br>Start bei ' + fmt(o.kmStart) + ' km';
+  $('recent').innerHTML = S.recent.length ? S.recent.map(r =>
+    '<li><span class="rk">' + (r.km != null ? fmt(r.km) : '–') + '<small>km</small></span><span><b>' + esc(r.art) + '</b> · ' + esc(r.driver) +
+    '<br><small>' + esc(r.date) + (r.zweck ? ' · ' + esc(r.zweck) : '') + '</small></span></li>').join('')
+    : '<li><small>Noch keine Fahrten</small></li>';
+}
+
+/* ---------- Formular ---------- */
+function openForm(m) {
+  mode = m; view('form');
+  $('photo').value = ''; $('thumb').hidden = true; $('ocr').textContent = ''; $('cands').innerHTML = '';
+  $('kmStart').value = ''; $('kmEnd').value = ''; $('zweck').value = '';
+  const o = S.open;
+  sel.driver = (m === 'end' && o) ? o.driver : me;
+  sel.art = null;
+  if (m === 'start') {
+    $('fTitle').textContent = 'Losfahren';
+    $('fKmEnd').hidden = true; $('endOnly').hidden = true;
+    $('kmStart').value = S.lastKm || '';
+    $('photoTxt').textContent = 'Tacho fotografieren (optional)';
+    $('bSave').textContent = 'Fahrt starten';
+  } else {
+    $('fTitle').textContent = m === 'end' ? 'Angekommen' : 'Fahrt nachtragen';
+    $('fKmEnd').hidden = false; $('endOnly').hidden = false;
+    $('kmStart').value = m === 'end' ? o.kmStart : (S.lastKm || '');
+    $('photoTxt').textContent = 'Tacho fotografieren';
+    $('bSave').textContent = 'Speichern';
+    $('date').value = (m === 'end' && o.date) ? o.date : today();
+    $('tStart').value = (m === 'end' && o.startTime) ? o.startTime : '';
+    $('tEnd').value = nowTime();
+    $('det').open = (m === 'late');
+  }
+  renderSeg(); renderPurposes(); update();
+}
+
+function renderSeg() {
+  $('segDriver').innerHTML = S.drivers.map(d => '<button type="button" data-v="' + esc(d) + '" class="' + (d === sel.driver ? 'on' : '') + '">' + esc(d) + '</button>').join('');
+  $('segArt').innerHTML = S.types.map(t => '<button type="button" data-v="' + esc(t) + '" class="' + (t === sel.art ? 'on' : '') + '">' + esc(t) + '</button>').join('');
+}
+function renderPurposes() {
+  $('pchips').innerHTML = S.purposes.map((p, i) => '<button type="button" data-i="' + i + '">' + esc(p.zweck) + '</button>').join('');
+  $('zl').innerHTML = S.allPurposes.map(z => '<option value="' + esc(z) + '">').join('');
+}
+
+function update() {
+  const { ks, ke } = vals();
+  let hs = '', cs = 'hint';
+  if (ks && digits($('kmStart').value).length < String(ks).length) hs = '→ ' + fmt(ks) + ' km';
+  if (ks && S.lastKm && mode !== 'end') {
+    if (ks > S.lastKm) { hs += (hs ? ' · ' : '') + '⚠️ ' + fmt(ks - S.lastKm) + ' km seit dem letzten Eintrag nicht erfasst – Fahrt vergessen?'; cs = 'hint warn'; }
+    else if (ks < S.lastKm) { hs += (hs ? ' · ' : '') + '⚠️ liegt unter dem letzten Stand (' + fmt(S.lastKm) + ')'; cs = 'hint warn'; }
+  }
+  $('hStart').textContent = hs; $('hStart').className = cs;
+
+  let he = '', ce = 'hint';
+  if (ke) {
+    if (digits($('kmEnd').value).length < String(ke).length) he = '→ ' + fmt(ke) + ' km · ';
+    if (ks) {
+      const d = ke - ks;
+      if (d < 0) { he += '⚠️ kleiner als km-Start'; ce = 'hint err'; }
+      else { he += '= ' + fmt(d) + ' km gefahren'; if (d > S.maxTrip) { he += ' ⚠️ ungewöhnlich viel'; ce = 'hint warn'; } }
+    }
+  }
+  $('hEnd').textContent = he; $('hEnd').className = ce;
+}
+
+/* Foto verkleinern (schneller Upload, reicht für die Erkennung) */
+function shrink(file, max) {
+  max = max || 1600;
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => rej(new Error('Bild konnte nicht geladen werden'));
+    img.src = url;
+  });
+}
+
+$('photo').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const target = mode === 'start' ? $('kmStart') : $('kmEnd');
+  const ref = mode === 'start' ? S.lastKm : (vals().ks || S.lastKm);
+  $('ocr').innerHTML = '<span class="spin"></span>Lese Kilometerstand …'; $('cands').innerHTML = '';
+  try {
+    const b64 = await shrink(f);
+    $('thumb').src = 'data:image/jpeg;base64,' + b64; $('thumb').hidden = false;
+    const r = await call('readOdometer', b64, ref || 0);
+    if (r.best) { target.value = r.best; $('ocr').textContent = '✓ Erkannt: ' + fmt(r.best) + ' km – bitte kurz prüfen.'; }
+    else { $('ocr').innerHTML = '<span class="warn">Nicht sicher erkannt – bitte eintippen (letzte Ziffern reichen).</span>'; target.focus(); }
+    const others = (r.candidates || []).filter(c => c !== r.best);
+    if (others.length) {
+      $('ocr').innerHTML += '<br>Andere Zahlen auf dem Foto:';
+      $('cands').innerHTML = others.map(c => '<button type="button" data-v="' + c + '">' + fmt(c) + '</button>').join('');
+      $('cands').onclick = ev => { const b = ev.target.closest('button'); if (b) { target.value = b.dataset.v; update(); } };
+    }
+    update();
+  } catch (err) {
+    $('ocr').innerHTML = '<span class="err">Foto konnte nicht gelesen werden: ' + esc(err.message || err) + '</span>';
+  }
+};
+
+$('segDriver').onclick = e => { const b = e.target.closest('button'); if (b) { sel.driver = b.dataset.v; renderSeg(); } };
+$('segArt').onclick = e => { const b = e.target.closest('button'); if (b) { sel.art = b.dataset.v; renderSeg(); } };
+$('pchips').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const p = S.purposes[b.dataset.i]; $('zweck').value = p.zweck;
+  if (p.art && S.types.indexOf(p.art) >= 0) { sel.art = p.art; renderSeg(); }
+};
+['kmStart', 'kmEnd'].forEach(id => $(id).addEventListener('input', update));
+
+$('bSave').onclick = async () => {
+  const { ks, ke } = vals();
+  const btn = $('bSave'), label = btn.textContent;
+  try {
+    if (!sel.driver) throw new Error('Bitte Fahrer wählen');
+    if (mode === 'start') {
+      if (!ks) throw new Error('Bitte Kilometerstand angeben');
+    } else {
+      if (!ks || !ke) throw new Error('Bitte km-Start und km-Ende angeben');
+      if (ke < ks) throw new Error('km-Ende ist kleiner als km-Start');
+      if (!sel.art) throw new Error('Bitte Art der Fahrt wählen');
+      if (ke - ks > S.maxTrip && !confirm(fmt(ke - ks) + ' km – stimmt das?')) return;
+    }
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Speichere …';
+    if (mode === 'start') {
+      S = await call('startRide', { driver: sel.driver, kmStart: ks });
+      toast('Gute Fahrt! Start bei ' + fmt(ks) + ' km');
+    } else {
+      const o = mode === 'end' ? S.open : null;
+      const r = await call('finishRide', {
+        driver: sel.driver, art: sel.art, zweck: $('zweck').value.trim(), kmStart: ks, kmEnde: ke,
+        date: $('date').value, startTime: $('tStart').value, endTime: $('tEnd').value,
+        openSheet: o ? o.sheet : null, openRow: o ? o.row : null
+      });
+      S = r.state;
+      toast('Gespeichert: ' + fmt(r.saved.km) + ' km · ' + r.saved.art);
+    }
+    renderHome();
+  } catch (err) {
+    toast(err.message || String(err), true);
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+};
+
+$('bCancel').onclick = async () => {
+  if (!confirm('Gestartete Fahrt wirklich verwerfen?')) return;
+  try { S = await call('cancelRide', { sheet: S.open.sheet, row: S.open.row }); renderHome(); toast('Fahrt verworfen'); }
+  catch (err) { toast(err.message || String(err), true); }
+};
+$('brand').onclick = () => { if (S) { renderHome(); window.scrollTo(0, 0); } };
+$('bStart').onclick = () => openForm('start');
+$('bEnd').onclick = () => openForm('end');
+$('bLate').onclick = () => openForm('late');
+$('bBack').onclick = renderHome;
+
+/* ---------- Statistik ---------- */
+let SD = null;
+const F = { driver: '', art: '', year: null, month: 0, years: [], cum: true };
+const MON = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONL = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const YC = ['#257de0', '#f47230', '#00b894'];           // feste Farbe je Jahr (bleibt beim Filtern gleich)
+const yColor = y => YC[((y % 3) + 3) % 3];
+const sumKm = a => a.reduce((s, r) => s + r[5], 0);
+
+async function openStats() {
+  mode = 'stats'; view('stats');
+  $('stBody').innerHTML = '<p><span class="spin"></span>Lade Fahrten …</p>';
+  try {
+    SD = await call('getStats');
+    F.years = Array.from(new Set(SD.rows.map(r => r[0]))).sort((a, b) => b - a);
+    if (!F.years.length) F.years = [new Date().getFullYear()];
+    if (F.year !== 0 && F.years.indexOf(F.year) < 0) F.year = F.years[0];
+    if (F.driver && SD.drivers.indexOf(F.driver) < 0) F.driver = '';
+    if (F.art && SD.types.indexOf(F.art) < 0) F.art = '';
+    renderStats();
+  } catch (err) { $('stBody').innerHTML = ''; toast(err.message || String(err), true); }
+}
+
+function fillSelect(el, opts, val) {
+  el.innerHTML = opts.map(o => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(val) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+}
+
+function bars(items, total, selected, key, sub) {
+  const mx = Math.max(1, ...items.map(i => i.km));
+  return items.map(i => '<button type="button" class="hb' + (selected === i.k ? ' on' : '') + (selected && selected !== i.k ? ' dim' : '') +
+    '" data-' + key + '="' + esc(i.k) + '"><span class="hbl"><span>' + esc(i.k) + '</span><span>' + fmt(Math.round(i.km)) + ' km' +
+    (sub ? ' · ' + sub(i) : (total ? ' · ' + Math.round(i.km / total * 100) + ' %' : '')) + '</span></span>' +
+    '<span class="hbt"><span class="hbf" style="width:' + (i.km / mx * 100).toFixed(1) + '%"></span></span></button>').join('');
+}
+
+function renderStats() {
+  fillSelect($('fDriver'), [['', 'Alle']].concat(SD.drivers.map(d => [d, d])), F.driver);
+  fillSelect($('fArt'), [['', 'Alle Arten']].concat(SD.types.map(t => [t, t])), F.art);
+  fillSelect($('fYear'), [[0, 'Alle Jahre']].concat(F.years.map(y => [y, String(y)])), F.year);
+  fillSelect($('fMonth'), [[0, 'Ganzes Jahr']].concat(MONL.map((m, i) => [i + 1, m])), F.month);
+
+  const now = new Date(), cy = now.getFullYear(), cm = now.getMonth() + 1;
+  const byD = r => !F.driver || r[2] === F.driver, byA = r => !F.art || r[3] === F.art;
+  const all = F.year === 0;
+  const inP = r => (all || r[0] === F.year) && (!F.month || r[1] === F.month);     // gewählter Zeitraum
+  const per = all ? 'Alle Jahre' + (F.month ? ' · ' + MONL[F.month - 1] : '') : (F.month ? MONL[F.month - 1] + ' ' + F.year : String(F.year));
+  const base = SD.rows.filter(r => byD(r) && byA(r));
+  const yr = base.filter(inP);
+  const tot = sumKm(yr), n = yr.length;
+
+  // Vergleich mit dem Vorjahr im gleichen Zeitraum
+  let curP, prevP, cmpSub;
+  const yrsWith = Array.from(new Set(yr.map(r => r[0]))).sort();
+  if (all) {
+    curP = 0; prevP = 0;
+    cmpSub = yrsWith.length ? 'Ø pro Jahr (seit ' + yrsWith[0] + ')' : 'Ø pro Jahr';
+  } else if (F.month) {
+    curP = tot; prevP = sumKm(base.filter(r => r[0] === F.year - 1 && r[1] === F.month));
+    cmpSub = 'ggü. ' + MON[F.month - 1] + ' ' + (F.year - 1);
+  } else {
+    const cut = F.year === cy ? cm : 12;
+    curP = sumKm(yr.filter(r => r[1] <= cut)); prevP = sumKm(base.filter(r => r[0] === F.year - 1 && r[1] <= cut));
+    cmpSub = 'ggü. ' + (F.year - 1) + (cut < 12 ? ', Jan–' + MON[cut - 1] : '');
+  }
+  let cmp = '–';
+  if (all) { if (yrsWith.length) cmp = fmt(Math.round(tot / yrsWith.length)) + ' km'; }
+  else if (prevP > 0) { const p = Math.round((curP - prevP) / prevP * 100); cmp = (p > 0 ? '+' : '') + p + ' %'; }
+  else cmpSub = 'keine Daten fürs Vorjahr';
+
+  // Anteil beruflich: Kategorien mit Häkchen „Reisekosten“ (Einstellungen), bezogen auf Person + Zeitraum
+  const tt = SD.travelTypes || [];
+  const allP = SD.rows.filter(r => inP(r) && byD(r)), allKm = sumKm(allP);
+  const jobKm = sumKm(allP.filter(r => tt.indexOf(r[3]) >= 0));
+  const jobPct = allKm ? Math.round(jobKm / allKm * 100) : null;
+
+  // Linien: gewähltes Jahr + bis zu zwei Vorjahre
+  const yrs = all ? [] : [F.year, F.year - 1, F.year - 2].filter((y, i) => i === 0 || base.some(r => r[0] === y));
+  const series = yrs.map(y => {
+    const m = Array(12).fill(0);
+    base.forEach(r => { if (r[0] === y) m[r[1] - 1] += r[5]; });
+    const len = y === cy ? cm : (y > cy ? 0 : 12);
+    let s = 0;
+    return { y: y, color: yColor(y), vals: m.slice(0, len).map(v => F.cum ? (s += v) : v) };
+  });
+
+  const artBase = SD.rows.filter(r => inP(r) && byD(r));
+  const extraArts = Array.from(new Set(artBase.map(r => r[3]))).filter(a => SD.types.indexOf(a) < 0);
+  const arts = SD.types.concat(extraArts).map(t => ({ k: t, km: sumKm(artBase.filter(r => r[3] === t)) }));
+  const drvBase = SD.rows.filter(r => inP(r) && byA(r));
+  const drvs = SD.drivers.map(d => ({ k: d, km: sumKm(drvBase.filter(r => r[2] === d)) }));
+  const zm = {};
+  yr.forEach(r => { const k = r[4] || '(ohne Zweck)', kk = k.toLowerCase(); zm[kk] = zm[kk] || { k: k, km: 0, n: 0 }; zm[kk].km += r[5]; zm[kk].n++; });
+  const top = Object.values(zm).sort((a, b) => b.km - a.km).slice(0, 8);
+
+  let h = '<div class="kpis">' +
+    '<div class="kpi"><small>Kilometer ' + esc(all ? 'gesamt' + (F.month ? ' · ' + MONL[F.month - 1] : '') : per) + '</small><b>' + fmt(tot) + '</b></div>' +
+    '<div class="kpi"><small>Fahrten</small><b>' + fmt(n) + '</b></div>' +
+    '<div class="kpi"><small>Beruflich (' + esc(tt.join(', ') || '–') + ')</small><b>' + (jobPct == null ? '–' : jobPct + ' %') + '</b></div>' +
+    '<div class="kpi"><small>' + esc(cmpSub) + '</small><b>' + cmp + '</b></div></div>';
+
+  if (all) {
+    const ys = F.years.slice().sort().map(y => ({ k: String(y), km: sumKm(yr.filter(r => r[0] === y)) }));
+    h += '<div class="card"><div class="label">Kilometer je Jahr' + (F.month ? ' · nur ' + MONL[F.month - 1] : '') + '</div>' + bars(ys, tot, null, 'y') + '</div>';
+  } else
+  h += '<div class="card"><div class="ch-head"><div class="label">Kilometer ' + F.year + '</div><div class="toggle" id="tgl">' +
+    '<button type="button" data-c="0" class="' + (F.cum ? '' : 'on') + '">pro Monat</button>' +
+    '<button type="button" data-c="1" class="' + (F.cum ? 'on' : '') + '">aufsummiert</button></div></div>' +
+    (series.length > 1 ? '<div class="legend">' + series.map(s => '<span><span class="sw" style="background:' + s.color + '"></span>' + s.y + '</span>').join('') + '</div>' : '') +
+    '<div class="chart" id="chart"></div><div class="hint" id="chInfo">Tippe ins Diagramm, um die Werte zu sehen.</div>' +
+    '<details><summary>Als Tabelle</summary><table><tr><th>Monat</th>' + series.map(s => '<th>' + s.y + '</th>').join('') + '</tr>' +
+    MON.map((m, i) => '<tr><td>' + m + '</td>' + series.map(s => '<td>' + (i < s.vals.length ? fmt(Math.round(s.vals[i])) : '–') + '</td>').join('') + '</tr>').join('') +
+    '</table></details></div>';
+
+  h += '<div class="card"><div class="label">Wofür das Auto genutzt wird · ' + esc(per) + '</div>' + bars(arts, sumKm(artBase), F.art, 'art') +
+    '<div class="hint">Antippen filtert nach dieser Art.</div></div>';
+  h += '<div class="card"><div class="label">Wer fährt · ' + esc(per) + '</div>' + bars(drvs, sumKm(drvBase), F.driver, 'driver') + '</div>';
+  h += '<div class="card"><div class="label">Häufigste Zwecke</div>' +
+    (top.length ? bars(top, 0, null, 'z', i => i.n + '×') : '<p class="hint">Keine Fahrten für diese Auswahl.</p>') + '</div>';
+  const fl = [per, F.art || 'alle Kategorien', F.driver || 'alle Personen'].join(' · ');
+  h += '<div class="card"><div class="label">Exportieren</div><div class="hint" style="margin-bottom:10px">Alle einzelnen Fahrten für: <b>' + esc(fl) + '</b>. Die Auswahl änderst du oben in den Filtern.</div>' +
+    '<button class="btn primary" type="button" id="exCopy">Als Tabelle kopieren</button>' +
+    '<button class="btn secondary" type="button" id="exSheet">Als Tabellenblatt anlegen</button><div class="hint" id="exLink"></div></div>';
+  if (SD.skipped) h += '<p class="hint">' + SD.skipped + ' Einträge mit unplausiblen Kilometern oder ohne Datum sind nicht mitgezählt.</p>';
+
+  $('stBody').innerHTML = h;
+  if (!all) drawChart(series);
+}
+
+function niceMax(v) {
+  if (v <= 0) return 100;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
+function drawChart(series) {
+  const W = 340, H = 200, L = 42, R = 38, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
+  const max = niceMax(Math.max(0, ...series.flatMap(s => s.vals)));
+  const x = i => L + i * pw / 11, y = v => T + ph - (v / max) * ph;
+  let g = '';
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4, yy = y(v).toFixed(1);
+    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '" stroke="#e6e9e6"/>' +
+      '<text x="' + (L - 6) + '" y="' + (+yy + 3.5) + '" text-anchor="end" class="ax">' + fmt(Math.round(v)) + '</text>';
+  }
+  MON.forEach((m, i) => { if (i % 2 === 0) g += '<text x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="middle" class="ax">' + m + '</text>'; });
+  const lines = series.slice().reverse().map(s => s.vals.length ? '<path d="' +
+    s.vals.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join('') +
+    '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' : '').join('');
+  const ends = series.filter(s => s.vals.length).map(s => ({ s: s, ex: x(s.vals.length - 1), ey: y(s.vals[s.vals.length - 1]) }));
+  ends.sort((a, b) => a.ey - b.ey);
+  for (let i = 1; i < ends.length; i++) if (ends[i].ey - ends[i - 1].ey < 13) ends[i].ey = ends[i - 1].ey + 13;
+  const labels = series.length > 1 ? ends.map(e => '<text x="' + (e.ex + 6) + '" y="' + (e.ey + 4) + '" class="lab">' + e.s.y + '</text>').join('') : '';
+  $('chart').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Kilometer je Monat">' + g + lines + labels +
+    '<g id="hov"></g><rect id="hit" x="' + (L - 10) + '" y="0" width="' + (pw + 20) + '" height="' + (T + ph) + '" fill="transparent"/></svg>';
+  const svg = $('chart').querySelector('svg'), hov = svg.querySelector('#hov');
+  const show = ev => {
+    const bb = svg.getBoundingClientRect();
+    const sx = (ev.clientX - bb.left) / bb.width * W;
+    const i = Math.max(0, Math.min(11, Math.round((sx - L) / (pw / 11))));
+    let hh = '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#9aa39d"/>';
+    const parts = [];
+    series.forEach(s => {
+      if (i < s.vals.length) {
+        hh += '<circle cx="' + x(i) + '" cy="' + y(s.vals[i]).toFixed(1) + '" r="4.5" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>';
+        parts.push('<span class="sw" style="background:' + s.color + '"></span>' + s.y + ': <b>' + fmt(Math.round(s.vals[i])) + ' km</b>');
+      }
+    });
+    hov.innerHTML = hh;
+    $('chInfo').innerHTML = '<b>' + MONL[i] + (F.cum ? ' (Summe bis dahin)' : '') + '</b><br>' + (parts.join(' &nbsp; ') || 'keine Daten');
+  };
+  svg.querySelector('#hit').addEventListener('pointermove', show);
+  svg.querySelector('#hit').addEventListener('pointerdown', show);
+}
+
+$('fDriver').onchange = e => { F.driver = e.target.value; renderStats(); };
+$('fArt').onchange = e => { F.art = e.target.value; renderStats(); };
+$('fYear').onchange = e => { F.year = Number(e.target.value); renderStats(); };
+$('fMonth').onchange = e => { F.month = Number(e.target.value); renderStats(); };
+
+/* Export der einzelnen Fahrten (nutzt die Filter der Statistik) */
+/* Kopieren, auch wenn der Text erst vom Server kommt: Zwischenablage wird beim Antippen reserviert */
+async function copyLater(textP) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': textP.then(t => new Blob([t], { type: 'text/plain' })) })]);
+      return true;
+    }
+  } catch (e) {}
+  try { return await copyText(await textP); } catch (e) { return false; }
+}
+const exFilter = () => ({ year: F.year, month: F.month, driver: F.driver, art: F.art });
+function exportTsv(t) {
+  const rows = [['Datum', 'Fahrer', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'Kilometer', 'Start', 'Ende']];
+  t.rows.forEach(r => { const p = r.iso.split('-'); rows.push([p[2] + '.' + p[1] + '.' + p[0], r.driver, r.art, r.zweck, r.kmStart, r.kmEnde, r.km, r.start, r.ende]); });
+  rows.push(['Summe', t.rows.length + ' Fahrten', '', '', '', '', t.km, '', '']);
+  if (t.periodKm) rows.push(['Anteil an allen Fahrten im Zeitraum', '', '', '', '', '', (t.km / t.periodKm * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %', '', '']);
+  return rows.map(r => r.map(c => String(c).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+}
+$('stBody').addEventListener('click', async e => {
+  const b = e.target.closest('#exCopy,#exSheet'); if (!b) return;
+  const label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>' + (b.id === 'exCopy' ? 'Lade …' : 'Lege an …');
+  try {
+    if (b.id === 'exCopy') {
+      const tp = call('getExport', exFilter());
+      const textP = tp.then(t => { if (!t.rows.length) throw new Error('Keine Fahrten für diese Auswahl'); return exportTsv(t); });
+      const ok = await copyLater(textP);
+      const t = await tp;
+      if (!t.rows.length) toast('Keine Fahrten für diese Auswahl', true);
+      else toast(ok ? t.rows.length + ' Fahrten kopiert – in Excel oder eine Mail einfügen' : 'Kopieren hat nicht geklappt', !ok);
+    } else {
+      const url = await call('createExportSheet', exFilter());
+      $('exLink').innerHTML = '✓ Angelegt: <a href="' + esc(url) + '" target="_blank" rel="noopener">Tabellenblatt öffnen</a> (von dort als PDF oder Excel herunterladen)';
+    }
+  } catch (err) { toast(err.message || String(err), true); }
+  finally { b.disabled = false; b.textContent = label; }
+});
+$('stBody').onclick = e => {
+  const t = e.target.closest('[data-c],[data-art],[data-driver]'); if (!t) return;
+  if (t.dataset.c != null) F.cum = t.dataset.c === '1';
+  else if (t.dataset.art != null) F.art = F.art === t.dataset.art ? '' : t.dataset.art;
+  else if (t.dataset.driver != null) F.driver = F.driver === t.dataset.driver ? '' : t.dataset.driver;
+  renderStats();
+};
+$('nStats').onclick = openStats;
+$('stBack').onclick = renderHome;
+
+/* ---------- Reisekosten ---------- */
+const TR = { y: null, m: null, driver: null, data: null };
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const dec = n => n == null ? '' : n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function openTravel() {
+  mode = 'travel'; view('travel');
+  if (TR.y == null) { const d = new Date(); TR.y = d.getFullYear(); TR.m = d.getMonth() + 1; }
+  if (!TR.driver || S.drivers.indexOf(TR.driver) < 0) TR.driver = me && S.drivers.indexOf(me) >= 0 ? me : S.drivers[0];
+  loadTravel();
+}
+async function loadTravel() {
+  $('tMonth').textContent = MONL[TR.m - 1] + ' ' + TR.y;
+  $('tDriver').innerHTML = S.drivers.map(d => '<button type="button" data-v="' + esc(d) + '" class="' + (d === TR.driver ? 'on' : '') + '">' + esc(d) + '</button>').join('');
+  $('tLink').textContent = '';
+  $('tBody').innerHTML = '<p><span class="spin"></span>Lade …</p>';
+  try { TR.data = await call('getTravel', TR.driver, TR.y, TR.m); renderTravel(); }
+  catch (err) { $('tBody').innerHTML = ''; toast(err.message || String(err), true); }
+}
+function renderTravel() {
+  const t = TR.data, days = t.days;
+  const km = days.reduce((s, x) => s + x.km, 0), hrs = days.reduce((s, x) => s + (x.hours || 0), 0);
+  const nb = days.filter(x => x.bonus).length, eur = days.reduce((s, x) => s + x.bonus, 0);
+  const kmEur = days.reduce((s, x) => s + x.kmEur, 0);
+  let h = '<div class="card open"><div class="label">Erstattung ' + MONL[TR.m - 1] + '</div><div class="big">' + dec(kmEur + eur) + ' €</div>' +
+    '<div class="hint">' + fmt(km) + ' km × ' + dec(t.kmRate) + ' € = ' + dec(kmEur) + ' € &nbsp;+&nbsp; ' + nb + ' × ' + t.mealBonus + ' € Pauschale = ' + dec(eur) + ' €</div></div>' +
+    '<div class="kpis">' +
+    '<div class="kpi"><small>Arbeitstage</small><b>' + days.length + '</b></div>' +
+    '<div class="kpi"><small>Kilometer</small><b>' + fmt(km) + '</b></div>' +
+    '<div class="kpi"><small>Stunden</small><b>' + dec(hrs) + '</b></div>' +
+    '<div class="kpi"><small>' + nb + ' × über ' + t.mealHours + ' h</small><b>' + dec(eur) + ' €</b></div></div>';
+  h += '<div class="card">' + (days.length ? days.map(x => {
+    const p = x.iso.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
+    return '<div class="day"><div class="top"><span>' + WD[dt.getDay()] + ' ' + p[2] + '.' + p[1] + '.</span>' +
+      (x.bonus ? '<span class="bonus">+' + x.bonus + ' €</span>' : '') + '</div>' +
+      '<div>' + esc(x.ort || '(kein Ort/Projekt eingetragen)') + '</div>' +
+      '<div class="sub">' + (x.start && x.ende ? esc(x.start) + '–' + esc(x.ende) + ' · ' + dec(x.hours) + ' h' : '<span class="warn">Start- oder Endzeit fehlt</span>') +
+      ' · ' + fmt(x.km) + ' km' + (x.fahrten > 1 ? ' · ' + x.fahrten + ' Fahrten' : '') + '</div>' +
+      '<div class="sub">' + dec(x.kmEur) + ' € Kilometergeld' + (x.bonus ? ' + ' + dec(x.bonus) + ' € = <b>' + dec(x.kmEur + x.bonus) + ' €</b>' : '') + '</div></div>';
+  }).join('') : '<p class="hint">Keine Arbeitsfahrten in diesem Monat.</p>') + '</div>';
+  $('tBody').innerHTML = h;
+}
+function travelTsv() {
+  const rows = [['Datum', 'Ort / Projekt', 'Start', 'Ende', 'Stunden', 'Kilometer', 'Kilometergeld', 'Pauschale', 'Gesamt']];
+  let tk = 0, tb = 0, th = 0, tkm = 0;
+  TR.data.days.forEach(x => {
+    const p = x.iso.split('-');
+    tk += x.kmEur; tb += x.bonus; th += x.hours || 0; tkm += x.km;
+    rows.push([p[2] + '.' + p[1] + '.' + p[0], x.ort, x.start, x.ende, dec(x.hours), x.km, dec(x.kmEur), x.bonus ? dec(x.bonus) : '', dec(x.kmEur + x.bonus)]);
+  });
+  rows.push(['Summe', '', '', '', dec(th), tkm, dec(tk), dec(tb), dec(tk + tb)]);
+  return rows.map(r => r.map(c => String(c).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+}
+async function copyText(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch (e) {}
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove(); return ok;
+}
+$('tCopy').onclick = async () => {
+  if (!TR.data || !TR.data.days.length) return toast('Keine Fahrten zum Kopieren', true);
+  toast(await copyText(travelTsv()) ? 'Kopiert – in Excel oder das Abrechnungsformular einfügen' : 'Kopieren hat nicht geklappt', !1);
+};
+$('tSheet').onclick = async () => {
+  const b = $('tSheet'), label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>Lege an …';
+  try {
+    const url = await call('createTravelSheet', TR.driver, TR.y, TR.m);
+    $('tLink').innerHTML = '✓ Angelegt: <a href="' + esc(url) + '" target="_blank">Tabellenblatt öffnen</a> (von dort als PDF oder Excel herunterladen)';
+  } catch (err) { toast(err.message || String(err), true); }
+  finally { b.disabled = false; b.textContent = label; }
+};
+$('tPrev').onclick = () => { if (--TR.m < 1) { TR.m = 12; TR.y--; } loadTravel(); };
+$('tNext').onclick = () => { if (++TR.m > 12) { TR.m = 1; TR.y++; } loadTravel(); };
+$('tDriver').onclick = e => { const b = e.target.closest('button'); if (b) { TR.driver = b.dataset.v; loadTravel(); } };
+$('nTravel').onclick = openTravel;
+$('nHome').onclick = () => S && renderHome();
+$('tBack').onclick = renderHome;
+
+/* ---------- Einstellungen ---------- */
+let SE = null;
+const numTxt = v => v == null ? '' : String(v).replace('.', ',');
+const ICX = '<svg class="ic"><use href="#i-x"/></svg>';
+
+function openSettings() {
+  if (!S) return;
+  mode = 'settings'; view('settings');
+  SE = JSON.parse(JSON.stringify(S.settings));
+  renderSettings();
+}
+function renderSettings() {
+  $('sePeople').innerHTML = SE.drivers.map((d, i) =>
+    '<div class="pcard"><div class="prow"><input type="text" class="pname" data-i="' + i + '" value="' + esc(d.name) + '" placeholder="Name" aria-label="Name">' +
+    '<button type="button" class="del" data-del="p" data-i="' + i + '" aria-label="Person entfernen">' + ICX + '</button></div>' +
+    '<div class="pgrid">' +
+    '<label>Kilometergeld (€/km)<input type="text" inputmode="decimal" data-p="' + i + '" data-k="kmRate" value="' + esc(d.kmRate === '' || d.kmRate == null || isNaN(d.kmRate) ? numTxt(d.kmRate) : Number(d.kmRate).toFixed(2).replace('.', ',')) + '"></label>' +
+    '<label>Tagesgeld ab mehr als (Std.)<input type="text" inputmode="decimal" data-p="' + i + '" data-k="mealHours" value="' + esc(numTxt(d.mealHours)) + '"></label>' +
+    '<label>Tagesgeld (€)<input type="text" inputmode="decimal" data-p="' + i + '" data-k="mealBonus" value="' + esc(numTxt(d.mealBonus)) + '"></label>' +
+    '</div></div>').join('');
+  $('seTypes').innerHTML = SE.types.map((t, i) =>
+    '<div class="trow"><input type="text" class="tname" data-i="' + i + '" value="' + esc(t.name) + '" placeholder="Kategorie" aria-label="Kategorie">' +
+    '<label class="tchk"><input type="checkbox" class="ttravel" data-i="' + i + '"' + (t.travel ? ' checked' : '') + '>Reisekosten</label>' +
+    '<button type="button" class="del" data-del="t" data-i="' + i + '" aria-label="Kategorie entfernen">' + ICX + '</button></div>').join('');
+  $('seMax').value = SE.maxTrip;
+}
+function collectSettings() {
+  document.querySelectorAll('#sePeople .pname').forEach(el => SE.drivers[el.dataset.i].name = el.value);
+  document.querySelectorAll('#sePeople [data-k]').forEach(el => SE.drivers[el.dataset.p][el.dataset.k] = el.value);
+  document.querySelectorAll('#seTypes .tname').forEach(el => SE.types[el.dataset.i].name = el.value);
+  document.querySelectorAll('#seTypes .ttravel').forEach(el => SE.types[el.dataset.i].travel = el.checked);
+  SE.maxTrip = $('seMax').value;
+}
+$('settings').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  collectSettings();
+  const list = b.dataset.del === 'p' ? SE.drivers : SE.types;
+  if (list.length <= 1) return toast(b.dataset.del === 'p' ? 'Mindestens eine Person ist nötig' : 'Mindestens eine Kategorie ist nötig', true);
+  list.splice(Number(b.dataset.i), 1);
+  renderSettings();
+});
+$('seAddP').onclick = () => {
+  collectSettings();
+  const last = SE.drivers[SE.drivers.length - 1] || {};
+  SE.drivers.push({ name: '', kmRate: last.kmRate != null ? last.kmRate : 0.3, mealHours: last.mealHours != null ? last.mealHours : 8, mealBonus: last.mealBonus != null ? last.mealBonus : 0 });
+  renderSettings();
+  const inputs = document.querySelectorAll('#sePeople .pname'); inputs[inputs.length - 1].focus();
+};
+$('seAddT').onclick = () => {
+  collectSettings();
+  SE.types.push({ name: '', travel: false });
+  renderSettings();
+  const inputs = document.querySelectorAll('#seTypes .tname'); inputs[inputs.length - 1].focus();
+};
+$('seSave').onclick = async () => {
+  collectSettings();
+  const btn = $('seSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Speichere …';
+  try {
+    S = await call('saveSettings', SE);
+    if (me && S.drivers.indexOf(me) < 0) { me = null; $('whoName').textContent = 'Wer?'; }
+    renderHome();
+    toast('Einstellungen gespeichert');
+    if (!me) askWho();
+  } catch (err) { toast(err.message || String(err), true); }
+  finally { btn.disabled = false; btn.textContent = 'Speichern'; }
+};
+$('seBack').onclick = renderHome;
+$('gear').onclick = openSettings;
+
+/* ---------- Wer bin ich? ---------- */
+function askWho() {
+  $('pickBtns').innerHTML = S.drivers.map(d => '<button class="btn ' + (d === me ? 'primary' : 'secondary') + '" data-v="' + esc(d) + '">' + esc(d) + '</button>').join('');
+  $('pick').hidden = false;
+}
+$('pickBtns').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  me = b.dataset.v; store.set('fb_me', me); $('whoName').textContent = me; $('pick').hidden = true;
+  if (pendingNfc) { pendingNfc = false; handleNfc(); }
+};
+
+/* ---------- NFC-Sticker (optional) ----------
+   Auf dem Sticker steht der Web-App-Link mit ?nfc=1 am Ende.
+   Keine Fahrt offen → Fahrt startet sofort. Fahrt offen → „Angekommen“-Formular öffnet sich. */
+let nfcChecked = false, pendingNfc = false;
+function checkNfc() {
+  if (nfcChecked) return; nfcChecked = true;
+  if (!new URLSearchParams(location.search).get('nfc')) return;
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}   // verhindert erneutes Auslösen beim Wiederherstellen
+  handleNfc();
+}
+async function handleNfc() {
+  if (!me) { pendingNfc = true; return; }
+  if (S.open) {
+    openForm('end');
+    $('ocr').textContent = '👆 Jetzt den Tacho fotografieren.';
+  } else if (S.lastKm) {
+    try {
+      const km = S.lastKm;
+      S = await call('startRide', { driver: me, kmStart: km });
+      renderHome();
+      toast('Gute Fahrt! Start bei ' + fmt(km) + ' km');
+    } catch (err) { toast(err.message || String(err), true); }
+  } else {
+    openForm('start');
+  }
+}
+$('who').onclick = () => S && askWho();
+
+/* ---------- Einrichtung / Geräte ---------- */
+const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+function readSetupLink() {
+  const m = location.hash.match(/^#setup=([A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  try { const c = JSON.parse(b64d(m[1])); if (c.a && c.k) { store.set('fb_api', c.a); store.set('fb_key', c.k); } } catch (e) {}
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+}
+$('suGo').onclick = async () => {
+  const api = $('suApi').value.trim(), key = $('suKey').value.trim();
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(api)) return toast('Die Server-Adresse muss mit https://script.google.com beginnen und auf /exec enden.', true);
+  if (!key) return toast('Bitte den Zugangsschlüssel eingeben.', true);
+  const btn = $('suGo'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Verbinde …';
+  store.set('fb_api', api); store.set('fb_key', key);
+  try {
+    await call('getState');
+    toast('Verbunden');
+    mode = null; load();
+  } catch (err) {
+    try { localStorage.removeItem('fb_api'); localStorage.removeItem('fb_key'); } catch (e) {}
+    toast(err.message || String(err), true);
+  } finally { btn.disabled = false; btn.textContent = 'Verbinden'; }
+};
+$('seLink').onclick = async () => {
+  const link = appUrl() + '#setup=' + b64e(JSON.stringify({ a: store.get('fb_api'), k: store.get('fb_key') }));
+  toast(await copyText(link) ? 'Einrichtungslink kopiert – privat weiterschicken' : 'Kopieren hat nicht geklappt', false);
+};
+$('seNfc').onclick = async () => {
+  toast(await copyText(appUrl() + '?nfc=1') ? 'NFC-Link kopiert – mit „NFC Tools“ auf den Sticker schreiben' : 'Kopieren hat nicht geklappt', false);
+};
+$('seLogout').onclick = () => {
+  if (!confirm('Dieses Gerät abmelden? Zum erneuten Verbinden brauchst du den Einrichtungslink oder den Zugangsschlüssel.')) return;
+  try { localStorage.removeItem('fb_api'); localStorage.removeItem('fb_key'); } catch (e) {}
+  S = null; mode = 'setup'; view('setup');
+};
+
+async function load() {
+  if (!store.get('fb_api') || !store.get('fb_key')) { mode = 'setup'; view('setup'); return; }
+  try {
+    S = await call('getState');
+    me = store.get('fb_me'); if (me && S.drivers.indexOf(me) < 0) me = null;
+    $('whoName').textContent = me || 'Wer?';
+    if (!mode) renderHome();
+    if (!me) askWho();
+    checkNfc();
+    if (store.get('fb_reg') !== appUrl()) call('registerApp', appUrl()).then(() => store.set('fb_reg', appUrl())).catch(() => {});
+  } catch (err) {
+    const msg = err.message || String(err);
+    if (/Zugangsschlüssel/.test(msg)) {           // Schlüssel falsch oder erneuert → neu verbinden
+      try { localStorage.removeItem('fb_key'); } catch (e) {}
+      $('suApi').value = store.get('fb_api') || '';
+      mode = 'setup'; view('setup');
+    } else {
+      $('lastKm').textContent = 'Fehler';
+    }
+    toast(msg, true);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !mode) load(); });
+window.addEventListener('hashchange', () => { if (/^#setup=/.test(location.hash)) { readSetupLink(); mode = null; load(); } });
+readSetupLink();
+load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
