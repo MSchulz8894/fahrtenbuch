@@ -117,6 +117,9 @@ th,td{padding:5px 4px;text-align:right;border-bottom:1px solid var(--line)}th:fi
 .day .top{display:flex;justify-content:space-between;gap:8px;font-weight:700}
 .day .sub{color:var(--mu);font-size:14px;font-variant-numeric:tabular-nums}
 .bonus{color:var(--g);font-weight:800}
+.day{display:flex;gap:12px;align-items:flex-start}.day>div{flex:1}
+.day input[type=checkbox]{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--gb)}
+.day.off>div{opacity:.4}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;justify-content:center;gap:4px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 88%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
 nav.tabs button{flex:1;max-width:160px;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:none;padding:6px 4px;font-size:12px;font-weight:650;color:var(--mu)}
 nav.tabs button span{display:grid;place-items:center;width:56px;height:30px;border-radius:999px;transition:background .2s}
@@ -186,6 +189,7 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
   <section id="travel" hidden>
     <h2>Reisekosten</h2>
     <div class="mnav"><button type="button" id="tPrev" aria-label="Vormonat"><svg class="ic"><use href="#i-left"/></svg></button><b id="tMonth"></b><button type="button" id="tNext" aria-label="Nächster Monat"><svg class="ic"><use href="#i-right"/></svg></button></div>
+    <div class="field" id="tTypeWrap"><div class="seg" id="tType"></div></div>
     <div class="field"><div class="seg" id="tDriver"></div></div>
     <div id="tBody"></div>
     <button class="btn primary" id="tPdf" type="button">PDF-Abrechnung erstellen</button>
@@ -214,7 +218,7 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
       <button class="btn secondary add" id="seAddP" type="button"><svg class="ic"><use href="#i-plus"/></svg>Person hinzufügen</button>
     </div>
     <div class="card"><div class="label">Kategorien</div>
-      <div class="hint">Mit Häkchen bei „Reisekosten“ erscheinen Fahrten dieser Kategorie in der Reisekosten-Übersicht. „km-Geld im Export“ (optional) ist der Satz, mit dem der Export einen Erstattungsbetrag ausrechnet, z. B. für den NABU.</div>
+      <div class="hint"><b>Beruflich:</b> zählt zum Anteil beruflich und wird bei den Reisekosten mit den Sätzen der Person abgerechnet (inkl. Tagesgeld). <b>Eigenes km-Geld</b> (optional): Die Kategorie lässt sich ebenfalls bei den Reisekosten abrechnen, mit diesem Satz und ohne Tagesgeld, z. B. NABU.</div>
       <div id="seTypes"></div>
       <button class="btn secondary add" id="seAddT" type="button"><svg class="ic"><use href="#i-plus"/></svg>Kategorie hinzufügen</button>
     </div>
@@ -242,7 +246,7 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
     <div class="field" id="fKmStart"><label>km-Start</label><input type="text" inputmode="numeric" class="kmin" id="kmStart" autocomplete="off"><div class="hint" id="hStart"></div></div>
     <div class="field" id="fKmEnd"><label>km-Ende</label><input type="text" inputmode="numeric" class="kmin" id="kmEnd" autocomplete="off" placeholder="Foto oder letzte Ziffern"><div class="hint" id="hEnd"></div></div>
 
-    <div class="field"><label>Fahrer</label><div class="seg" id="segDriver"></div></div>
+    <div class="field"><label>Wer fährt?</label><div class="seg" id="segDriver"></div></div>
 
     <div id="endOnly">
       <div class="field"><label>Art der Fahrt</label><div class="seg" id="segArt"></div></div>
@@ -466,7 +470,7 @@ $('bSave').onclick = async () => {
   const { ks, ke } = vals();
   const btn = $('bSave'), label = btn.textContent;
   try {
-    if (!sel.driver) throw new Error('Bitte Fahrer wählen');
+    if (!sel.driver) throw new Error('Bitte auswählen, wer fährt');
     if (mode === 'start') {
       if (!ks) throw new Error('Bitte Kilometerstand angeben');
     } else {
@@ -710,7 +714,7 @@ function exRateNum() {
 const exFilter = () => ({ year: F.year, month: F.month, driver: F.driver, art: F.art, rate: exRateNum() });
 function exportTsv(t) {
   const rate = exRateNum();
-  const head = ['Datum', 'Fahrer', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'Kilometer', 'Start', 'Ende'];
+  const head = ['Datum', 'Person', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'Kilometer', 'Start', 'Ende'];
   if (rate) head.push('Betrag');
   const rows = [head];
   t.rows.forEach(r => { const p = r.iso.split('-'); const row = [p[2] + '.' + p[1] + '.' + p[0], r.driver, r.art, r.zweck, r.kmStart, r.kmEnde, r.km, r.start, r.ende]; if (rate) row.push(dec(r.km * rate)); rows.push(row); });
@@ -752,56 +756,80 @@ $('nStats').onclick = openStats;
 $('stBack').onclick = renderHome;
 
 /* ---------- Reisekosten ---------- */
-const TR = { y: null, m: null, driver: null, data: null };
+const TR = { y: null, m: null, driver: null, type: null, data: null, skip: new Set() };
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const dec = n => n == null ? '' : n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/* Abrechenbare Kategorien: beruflich (Sätze der Person) oder mit eigenem km-Geld (z. B. NABU) */
+const travelTypesList = () => S && S.settings ? S.settings.types.filter(t => t.travel || Number(t.kmRate) > 0).map(t => t.name) : [];
+/* Abgewählte Tage merkt sich die App pro Kategorie, Person und Monat (nur auf diesem Gerät) */
+const skipKey = () => 'fb_skip_' + [TR.type, TR.driver, TR.y, TR.m].join('_');
+function loadSkip() { try { TR.skip = new Set(JSON.parse(store.get(skipKey()) || '[]')); } catch (e) { TR.skip = new Set(); } }
+function saveSkip() { store.set(skipKey(), JSON.stringify(Array.from(TR.skip))); }
+const selDays = () => TR.data ? TR.data.days.filter(x => !TR.skip.has(x.iso)) : [];
+const mealOn = () => TR.data && TR.data.mealBonus > 0;
 
 function openTravel() {
   mode = 'travel'; view('travel');
   if (TR.y == null) { const d = new Date(); TR.y = d.getFullYear(); TR.m = d.getMonth() + 1; }
   if (!TR.driver || S.drivers.indexOf(TR.driver) < 0) TR.driver = me && S.drivers.indexOf(me) >= 0 ? me : S.drivers[0];
+  const tl = travelTypesList();
+  if (!TR.type || tl.indexOf(TR.type) < 0) TR.type = tl[0] || null;
   loadTravel();
 }
 async function loadTravel() {
+  const tl = travelTypesList();
+  $('tTypeWrap').hidden = tl.length < 2;
+  $('tType').innerHTML = tl.map(t => '<button type="button" data-v="' + esc(t) + '" class="' + (t === TR.type ? 'on' : '') + '">' + esc(t) + '</button>').join('');
   $('tMonth').textContent = MONL[TR.m - 1] + ' ' + TR.y;
   $('tDriver').innerHTML = S.drivers.map(d => '<button type="button" data-v="' + esc(d) + '" class="' + (d === TR.driver ? 'on' : '') + '">' + esc(d) + '</button>').join('');
   $('tLink').textContent = '';
   $('tBody').innerHTML = '<p><span class="spin"></span>Lade …</p>';
-  try { TR.data = await call('getTravel', TR.driver, TR.y, TR.m); renderTravel(); }
-  catch (err) { $('tBody').innerHTML = ''; toast(err.message || String(err), true); }
+  try {
+    TR.data = await call('getTravel', TR.driver, TR.y, TR.m, TR.type);
+    if (TR.data.type) TR.type = TR.data.type;
+    loadSkip(); renderTravel();
+  } catch (err) { $('tBody').innerHTML = ''; toast(err.message || String(err), true); }
 }
 function renderTravel() {
-  const t = TR.data, days = t.days;
+  const t = TR.data, all = t.days, days = selDays(), meal = mealOn();
   const km = days.reduce((s, x) => s + x.km, 0), hrs = days.reduce((s, x) => s + (x.hours || 0), 0);
-  const nb = days.filter(x => x.bonus).length, eur = days.reduce((s, x) => s + x.bonus, 0);
+  const nb = days.filter(x => x.bonus).length, bon = days.reduce((s, x) => s + x.bonus, 0);
   const kmEur = days.reduce((s, x) => s + x.kmEur, 0);
-  let h = '<div class="card open"><div class="label">Erstattung ' + MONL[TR.m - 1] + '</div><div class="big">' + dec(kmEur + eur) + ' €</div>' +
-    '<div class="hint">' + fmt(km) + ' km × ' + dec(t.kmRate) + ' € = ' + dec(kmEur) + ' € &nbsp;+&nbsp; ' + nb + ' × ' + t.mealBonus + ' € Pauschale = ' + dec(eur) + ' €</div></div>' +
+  let h = '<div class="card open"><div class="label">Erstattung ' + esc(TR.type || '') + ' · ' + MONL[TR.m - 1] + '</div><div class="big">' + dec(kmEur + bon) + ' €</div>' +
+    '<div class="hint">' + fmt(km) + ' km × ' + dec(t.kmRate) + ' € = ' + dec(kmEur) + ' €' + (meal ? ' &nbsp;+&nbsp; ' + nb + ' × ' + dec(t.mealBonus) + ' € Tagesgeld = ' + dec(bon) + ' €' : '') + '</div></div>' +
     '<div class="kpis">' +
-    '<div class="kpi"><small>Arbeitstage</small><b>' + days.length + '</b></div>' +
+    '<div class="kpi"><small>Tage ausgewählt</small><b>' + days.length + (days.length !== all.length ? ' <small>von ' + all.length + '</small>' : '') + '</b></div>' +
     '<div class="kpi"><small>Kilometer</small><b>' + fmt(km) + '</b></div>' +
     '<div class="kpi"><small>Stunden</small><b>' + dec(hrs) + '</b></div>' +
-    '<div class="kpi"><small>' + nb + ' × über ' + t.mealHours + ' h</small><b>' + dec(eur) + ' €</b></div></div>';
-  h += '<div class="card">' + (days.length ? days.map(x => {
-    const p = x.iso.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
-    return '<div class="day"><div class="top"><span>' + WD[dt.getDay()] + ' ' + p[2] + '.' + p[1] + '.</span>' +
-      (x.bonus ? '<span class="bonus">+' + x.bonus + ' €</span>' : '') + '</div>' +
+    (meal ? '<div class="kpi"><small>' + nb + ' × über ' + String(t.mealHours).replace('.', ',') + ' h</small><b>' + dec(bon) + ' €</b></div>'
+          : '<div class="kpi"><small>Kilometergeld</small><b>' + dec(kmEur) + ' €</b></div>') + '</div>';
+  h += '<div class="card">' + (all.length ? '<div class="hint" style="margin:-2px 0 6px">Häkchen entfernen, wenn ein Tag nicht abgerechnet werden soll.</div>' + all.map(x => {
+    const p = x.iso.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]), off = TR.skip.has(x.iso);
+    return '<label class="day' + (off ? ' off' : '') + '"><input type="checkbox" data-iso="' + esc(x.iso) + '"' + (off ? '' : ' checked') + ' aria-label="Tag abrechnen"><div>' +
+      '<div class="top"><span>' + WD[dt.getDay()] + ' ' + p[2] + '.' + p[1] + '.</span>' + (x.bonus ? '<span class="bonus">+' + dec(x.bonus) + ' €</span>' : '') + '</div>' +
       '<div>' + esc(x.ort || '(kein Ort/Projekt eingetragen)') + '</div>' +
       '<div class="sub">' + (x.start && x.ende ? esc(x.start) + '–' + esc(x.ende) + ' · ' + dec(x.hours) + ' h' : '<span class="warn">Start- oder Endzeit fehlt</span>') +
       ' · ' + fmt(x.km) + ' km' + (x.fahrten > 1 ? ' · ' + x.fahrten + ' Fahrten' : '') + '</div>' +
-      '<div class="sub">' + dec(x.kmEur) + ' € Kilometergeld' + (x.bonus ? ' + ' + dec(x.bonus) + ' € = <b>' + dec(x.kmEur + x.bonus) + ' €</b>' : '') + '</div></div>';
-  }).join('') : '<p class="hint">Keine Arbeitsfahrten in diesem Monat.</p>') + '</div>';
+      '<div class="sub">' + dec(x.kmEur) + ' € Kilometergeld' + (x.bonus ? ' + ' + dec(x.bonus) + ' € = <b>' + dec(x.kmEur + x.bonus) + ' €</b>' : '') + '</div></div></label>';
+  }).join('') : '<p class="hint">Keine Fahrten der Kategorie „' + esc(TR.type || '') + '“ in diesem Monat.</p>') + '</div>';
   $('tBody').innerHTML = h;
 }
+$('tBody').addEventListener('change', e => {
+  const c = e.target.closest('input[data-iso]'); if (!c) return;
+  if (c.checked) TR.skip.delete(c.dataset.iso); else TR.skip.add(c.dataset.iso);
+  saveSkip();
+  const y = window.scrollY; renderTravel(); window.scrollTo(0, y);
+});
 function travelTsv() {
-  const rows = [['Datum', 'Ort / Projekt', 'Start', 'Ende', 'Stunden', 'Kilometer', 'Kilometergeld', 'Pauschale', 'Gesamt']];
+  const meal = mealOn();
+  const rows = [['Datum', 'Ort / Projekt', 'Start', 'Ende', 'Stunden', 'Kilometer', 'Kilometergeld'].concat(meal ? ['Tagesgeld', 'Gesamt'] : [])];
   let tk = 0, tb = 0, th = 0, tkm = 0;
-  TR.data.days.forEach(x => {
+  selDays().forEach(x => {
     const p = x.iso.split('-');
     tk += x.kmEur; tb += x.bonus; th += x.hours || 0; tkm += x.km;
-    rows.push([p[2] + '.' + p[1] + '.' + p[0], x.ort, x.start, x.ende, dec(x.hours), x.km, dec(x.kmEur), x.bonus ? dec(x.bonus) : '', dec(x.kmEur + x.bonus)]);
+    rows.push([p[2] + '.' + p[1] + '.' + p[0], x.ort, x.start, x.ende, dec(x.hours), x.km, dec(x.kmEur)].concat(meal ? [x.bonus ? dec(x.bonus) : '', dec(x.kmEur + x.bonus)] : []));
   });
-  rows.push(['Summe', '', '', '', dec(th), tkm, dec(tk), dec(tb), dec(tk + tb)]);
+  rows.push(['Summe', '', '', '', dec(th), tkm + ' km', dec(tk)].concat(meal ? [dec(tb), dec(tk + tb)] : []));
   return rows.map(r => r.map(c => String(c).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
 }
 async function copyText(txt) {
@@ -813,13 +841,13 @@ async function copyText(txt) {
   ta.remove(); return ok;
 }
 $('tCopy').onclick = async () => {
-  if (!TR.data || !TR.data.days.length) return toast('Keine Fahrten zum Kopieren', true);
+  if (!selDays().length) return toast('Keine Fahrten ausgewählt', true);
   toast(await copyText(travelTsv()) ? 'Kopiert – in Excel oder das Abrechnungsformular einfügen' : 'Kopieren hat nicht geklappt', !1);
 };
 $('tSheet').onclick = async () => {
   const b = $('tSheet'), label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>Lege an …';
   try {
-    const url = await call('createTravelSheet', TR.driver, TR.y, TR.m);
+    const url = await call('createTravelSheet', TR.driver, TR.y, TR.m, TR.type, Array.from(TR.skip));
     $('tLink').innerHTML = '✓ Angelegt: <a href="' + esc(url) + '" target="_blank">Tabellenblatt öffnen</a> (von dort als PDF oder Excel herunterladen)';
   } catch (err) { toast(err.message || String(err), true); }
   finally { b.disabled = false; b.textContent = label; }
@@ -827,6 +855,7 @@ $('tSheet').onclick = async () => {
 $('tPrev').onclick = () => { if (--TR.m < 1) { TR.m = 12; TR.y--; } loadTravel(); };
 $('tNext').onclick = () => { if (++TR.m > 12) { TR.m = 1; TR.y++; } loadTravel(); };
 $('tDriver').onclick = e => { const b = e.target.closest('button'); if (b) { TR.driver = b.dataset.v; loadTravel(); } };
+$('tType').onclick = e => { const b = e.target.closest('button'); if (b) { TR.type = b.dataset.v; loadTravel(); } };
 $('nTravel').onclick = openTravel;
 $('nHome').onclick = () => S && renderHome();
 $('tBack').onclick = renderHome;
@@ -854,8 +883,8 @@ function renderSettings() {
   $('seTypes').innerHTML = SE.types.map((t, i) =>
     '<div class="pcard"><div class="trow" style="margin:0"><input type="text" class="tname" data-i="' + i + '" value="' + esc(t.name) + '" placeholder="Kategorie" aria-label="Kategorie">' +
     '<button type="button" class="del" data-del="t" data-i="' + i + '" aria-label="Kategorie entfernen">' + ICX + '</button></div>' +
-    '<div class="trow" style="margin:12px 0 0"><label class="tchk"><input type="checkbox" class="ttravel" data-i="' + i + '"' + (t.travel ? ' checked' : '') + '>Zählt für Reisekosten</label></div>' +
-    '<div class="trow" style="margin:8px 0 0"><label class="tchk">km-Geld im Export<input type="text" inputmode="decimal" class="trate" data-i="' + i + '" value="' + esc(t.kmRate ? Number(t.kmRate).toFixed(2).replace('.', ',') : '') + '" placeholder="–"> €/km</label></div></div>').join('');
+    '<div class="trow" style="margin:12px 0 0"><label class="tchk"><input type="checkbox" class="ttravel" data-i="' + i + '"' + (t.travel ? ' checked' : '') + '>Beruflich</label></div>' +
+    '<div class="trow" style="margin:8px 0 0"><label class="tchk">Eigenes km-Geld<input type="text" inputmode="decimal" class="trate" data-i="' + i + '" value="' + esc(t.kmRate ? Number(t.kmRate).toFixed(2).replace('.', ',') : '') + '" placeholder="–"> €/km</label></div></div>').join('');
   $('seMax').value = SE.maxTrip;
 }
 function collectSettings() {
@@ -969,37 +998,47 @@ function formBlock(doc, y, left, right) {
   field('BIC', colR, y + 1.5, right - colR, H);
   return y + H + 6;
 }
+/* Überschrift und Summenzeile wie die Spalten ausrichten (Zahlen rechts, Uhrzeiten mittig) */
+const alignHF = (right, center) => d => {
+  if (d.section === 'body') return;
+  if (right.indexOf(d.column.index) >= 0) d.cell.styles.halign = 'right';
+  else if (center.indexOf(d.column.index) >= 0) d.cell.styles.halign = 'center';
+};
 function pdfDone(r) { if (r !== 'aborted') toast(r === 'shared' ? 'PDF erstellt' : 'PDF heruntergeladen'); }
 
 async function travelPdf() {
   const jsPDF = await pdfLib();
-  const t = TR.data, days = t.days;
+  const t = TR.data, days = selDays(), meal = mealOn();
   const km = days.reduce((s, x) => s + x.km, 0), hrs = days.reduce((s, x) => s + (x.hours || 0), 0);
   const kmEur = days.reduce((s, x) => s + x.kmEur, 0), bon = days.reduce((s, x) => s + x.bonus, 0), nb = days.filter(x => x.bonus).length;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Reisekostenabrechnung', 14, 20);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
-  doc.text(['Name: ' + fullNameOf(TR.driver), 'Zeitraum: ' + MONL[TR.m - 1] + ' ' + TR.y,
-    'Kilometergeld: ' + dec(t.kmRate) + ' €/km  ·  Tagesgeld: ' + eur(t.mealBonus) + ' bei mehr als ' + String(t.mealHours).replace('.', ',') + ' Std.'], 14, 29, { lineHeightFactor: 1.45 });
+  doc.text(['Name: ' + fullNameOf(TR.driver), 'Zeitraum: ' + MONL[TR.m - 1] + ' ' + TR.y + (TR.type ? '   ·   Art: ' + TR.type : ''),
+    'Kilometergeld: ' + dec(t.kmRate) + ' €/km' + (meal ? '  ·  Tagesgeld: ' + eur(t.mealBonus) + ' bei mehr als ' + String(t.mealHours).replace('.', ',') + ' Std.' : '')], 14, 29, { lineHeightFactor: 1.45 });
+  const head = ['Datum', 'Projekt / Ort', 'Start', 'Ende', 'Std.', 'km', 'Km-Geld'].concat(meal ? ['Tagesgeld', 'Gesamt'] : []);
+  const cs = { 0: { cellWidth: 20 }, 2: { halign: 'center', cellWidth: 12 }, 3: { halign: 'center', cellWidth: 12 }, 4: { halign: 'right', cellWidth: 12 },
+    5: { halign: 'right', cellWidth: 16 }, 6: { halign: 'right', cellWidth: 19 } };
+  if (meal) { cs[7] = { halign: 'right', cellWidth: 19 }; cs[8] = { halign: 'right', cellWidth: 20 }; }
   doc.autoTable({
     startY: 47, margin: { left: 14, right: 14 }, theme: 'grid',
-    head: [['Datum', 'Projekt / Ort', 'Start', 'Ende', 'Std.', 'km', 'Km-Geld', 'Tagesgeld', 'Gesamt']],
+    head: [head],
     body: days.map(x => {
-      const p = x.iso.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
-      return [WD[dt.getDay()] + ' ' + p[2] + '.' + p[1] + '.', x.ort || '–', x.start || '–', x.ende || '–', x.hours == null ? '–' : dec(x.hours),
-        fmt(x.km), eur(x.kmEur), x.bonus ? eur(x.bonus) : '', eur(x.kmEur + x.bonus)];
+      const p = x.iso.split('-');
+      return [p[2] + '.' + p[1] + '.' + p[0], x.ort || '–', x.start || '–', x.ende || '–', x.hours == null ? '–' : dec(x.hours), fmt(x.km), eur(x.kmEur)]
+        .concat(meal ? [x.bonus ? eur(x.bonus) : '', eur(x.kmEur + x.bonus)] : []);
     }),
-    foot: [['Summe', days.length + ' Tage', '', '', dec(hrs), fmt(km), eur(kmEur), eur(bon), eur(kmEur + bon)]],
+    foot: [['Summe', days.length + ' Tage', '', '', dec(hrs), fmt(km) + ' km', eur(kmEur)].concat(meal ? [eur(bon), eur(kmEur + bon)] : [])],
     styles: { fontSize: 8.5, cellPadding: 1.8, lineColor: [215, 222, 217], lineWidth: 0.2 },
     headStyles: { fillColor: GREEN, textColor: 255 }, footStyles: { fillColor: LIGHT, textColor: 20, fontStyle: 'bold' },
-    columnStyles: { 0: { cellWidth: 19 }, 2: { halign: 'center', cellWidth: 12 }, 3: { halign: 'center', cellWidth: 12 }, 4: { halign: 'right', cellWidth: 12 },
-      5: { halign: 'right', cellWidth: 13 }, 6: { halign: 'right', cellWidth: 19 }, 7: { halign: 'right', cellWidth: 19 }, 8: { halign: 'right', cellWidth: 20 } }
+    columnStyles: cs,
+    didParseCell: alignHF(meal ? [4, 5, 6, 7, 8] : [4, 5, 6], [2, 3])
   });
   let y = doc.lastAutoTable.finalY + 10;
   if (y > 250) { doc.addPage(); y = 20; }
   doc.setFontSize(10.5);
   doc.text('Kilometergeld: ' + fmt(km) + ' km × ' + dec(t.kmRate) + ' € = ' + eur(kmEur), 14, y);
-  doc.text('Tagesgeld: ' + nb + ' × ' + eur(t.mealBonus) + ' = ' + eur(bon), 14, y + 6);
+  if (meal) doc.text('Tagesgeld: ' + nb + ' × ' + eur(t.mealBonus) + ' = ' + eur(bon), 14, y + 6); else y -= 6;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5);
   doc.text('Erstattungsbetrag: ' + eur(kmEur + bon), 14, y + 14);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
@@ -1011,7 +1050,7 @@ async function travelPdf() {
   y += 18; doc.setDrawColor(120); doc.line(14, y, 90, y); doc.line(120, y, 196, y);
   doc.text('Datum, Unterschrift', 14, y + 5); doc.text('Geprüft / genehmigt', 120, y + 5);
   pdfFooter(doc);
-  return deliverPdf(doc, 'Reisekosten_' + TR.y + '-' + pad(TR.m) + '_' + fileSafe(TR.driver) + '.pdf');
+  return deliverPdf(doc, 'Reisekosten_' + TR.y + '-' + pad(TR.m) + (TR.type ? '_' + fileSafe(TR.type) : '') + '_' + fileSafe(TR.driver) + '.pdf');
 }
 
 async function exportPdf(t) {
@@ -1024,14 +1063,15 @@ async function exportPdf(t) {
   doc.text(['Zeitraum: ' + per, 'Kategorie: ' + (F.art || 'alle') + '   ·   Person: ' + (F.driver ? fullNameOf(F.driver) : 'alle')], 14, 29, { lineHeightFactor: 1.45 });
   doc.autoTable({
     startY: 41, margin: { left: 14, right: 14 }, theme: 'grid',
-    head: [['Datum', 'Fahrer', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'km', 'Zeit'].concat(rate ? ['Betrag'] : [])],
+    head: [['Datum', 'Person', 'Kategorie', 'Projekt / Zweck', 'km-Start', 'km-Ende', 'km', 'Zeit'].concat(rate ? ['Betrag'] : [])],
     body: t.rows.map(r => { const p = r.iso.split('-'); return [p[2] + '.' + p[1] + '.' + p[0], r.driver, r.art, r.zweck || '–', fmt(r.kmStart), fmt(r.kmEnde), fmt(r.km), r.start && r.ende ? r.start + '–' + r.ende : (r.start || '–')].concat(rate ? [eur(r.km * rate)] : []); }),
-    foot: [['Summe', t.rows.length + ' Fahrten', '', '', '', '', fmt(t.km), ''].concat(rate ? [eur(t.km * rate)] : [])],
+    foot: [['Summe', t.rows.length + ' Fahrten', '', '', '', '', fmt(t.km) + ' km', ''].concat(rate ? [eur(t.km * rate)] : [])],
     styles: { fontSize: 8.5, cellPadding: 1.8, lineColor: [215, 222, 217], lineWidth: 0.2 },
     headStyles: { fillColor: GREEN, textColor: 255 }, footStyles: { fillColor: LIGHT, textColor: 20, fontStyle: 'bold' },
     columnStyles: rate
-      ? { 0: { cellWidth: 19 }, 1: { cellWidth: 18 }, 2: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 16 }, 5: { halign: 'right', cellWidth: 16 }, 6: { halign: 'right', cellWidth: 11 }, 7: { halign: 'center', cellWidth: 21 }, 8: { halign: 'right', cellWidth: 17 } }
-      : { 0: { cellWidth: 20 }, 1: { cellWidth: 18 }, 2: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 17 }, 5: { halign: 'right', cellWidth: 17 }, 6: { halign: 'right', cellWidth: 12 }, 7: { halign: 'center', cellWidth: 22 } }
+      ? { 0: { cellWidth: 19 }, 1: { cellWidth: 17 }, 2: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 16 }, 5: { halign: 'right', cellWidth: 16 }, 6: { halign: 'right', cellWidth: 15 }, 7: { halign: 'center', cellWidth: 21 }, 8: { halign: 'right', cellWidth: 17 } }
+      : { 0: { cellWidth: 20 }, 1: { cellWidth: 18 }, 2: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 17 }, 5: { halign: 'right', cellWidth: 17 }, 6: { halign: 'right', cellWidth: 15 }, 7: { halign: 'center', cellWidth: 22 } },
+    didParseCell: alignHF([4, 5, 6, 8], [7])
   });
   let y = doc.lastAutoTable.finalY + 10;
   if (rate) {
@@ -1054,7 +1094,7 @@ async function exportPdf(t) {
   return deliverPdf(doc, 'Fahrtenbuch_' + fileSafe(per) + (F.art ? '_' + fileSafe(F.art) : '') + (F.driver ? '_' + fileSafe(F.driver) : '') + '.pdf');
 }
 $('tPdf').onclick = async () => {
-  if (!TR.data || !TR.data.days.length) return toast('Keine Arbeitsfahrten in diesem Monat', true);
+  if (!selDays().length) return toast('Keine Fahrten ausgewählt', true);
   const b = $('tPdf'), label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>Erstelle PDF …';
   try { pdfDone(await travelPdf()); } catch (err) { toast(err.message || String(err), true); }
   finally { b.disabled = false; b.textContent = label; }
