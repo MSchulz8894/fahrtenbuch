@@ -54,6 +54,12 @@ h2{margin:10px 0 18px;font-size:28px;line-height:1.1;font-weight:800;letter-spac
 .qbar button{border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:4px;white-space:nowrap}
 @media (prefers-color-scheme:dark){.qbar{background:#3a2a12;color:#f5c98a}}
 .wait{color:#a65300;font-weight:600}
+.lrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
+.lrow:first-child{border-top:0}
+.lrow b{flex:1 1 100%}
+.lprev{flex:1;min-height:44px;display:flex;align-items:center}
+.lprev img{max-height:44px;max-width:160px;background:#fff;border-radius:6px;padding:3px}
+.mini{border:1px solid var(--line);background:var(--soft);color:var(--tx);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .link{background:none;border:0;color:var(--mu);text-decoration:underline;text-underline-offset:3px;padding:10px;width:100%}
 .btn:disabled{opacity:.55}
 ul{list-style:none;padding:0;margin:0}
@@ -199,6 +205,7 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
     <div class="field"><div class="seg" id="tDriver"></div></div>
     <div id="tBody"></div>
     <button class="btn primary" id="tPdf" type="button">PDF-Abrechnung erstellen</button>
+    <button class="btn secondary" id="tXlsx" type="button">Als Excel-Datei (.xlsx)</button>
     <button class="btn secondary" id="tCopy">Als Tabelle kopieren</button>
     <button class="btn secondary" id="tSheet">Als Tabellenblatt anlegen</button>
     <div class="hint" id="tLink"></div>
@@ -231,6 +238,18 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
     </div>
     <div class="card"><div class="label">Sonstiges</div>
       <div class="field"><label for="seMax">Nachfragen, wenn eine Fahrt länger ist als (km)</label><input type="text" id="seMax" inputmode="numeric"></div>
+    </div>
+    <div class="card"><div class="label" id="myTitle">Meine Angaben für Reisekosten</div>
+      <div class="hint">Optional. Wird nur auf diesem Handy gespeichert, nicht in der Tabelle, und kommt automatisch in deine Abrechnungen. Leer lassen, wenn du Anschrift und Bankverbindung lieber erst im PDF einträgst.</div>
+      <div class="field"><label for="myStreet">Straße und Hausnummer</label><input type="text" id="myStreet" autocomplete="off"></div>
+      <div class="field"><label for="myCity">PLZ und Ort</label><input type="text" id="myCity" autocomplete="off"></div>
+      <div class="field"><label for="myIban">IBAN</label><input type="text" id="myIban" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="field"><label for="myBic">BIC</label><input type="text" id="myBic" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="field"><label for="myBank">Bank</label><input type="text" id="myBank" autocomplete="off"></div>
+    </div>
+    <div class="card"><div class="label">Logos auf Reisekosten</div>
+      <div class="hint">Erscheint oben rechts in PDF und Excel, je Kategorie. Gilt nur für dieses Handy.</div>
+      <div id="seLogos"></div>
     </div>
     <div class="card"><div class="label">Geräte</div>
       <div class="hint">Mit dem Einrichtungslink verbindet sich ein weiteres Handy mit einem Tipp. Nur privat weitergeben, er enthält euren Zugangsschlüssel.</div>
@@ -999,7 +1018,7 @@ const ICX = '<svg class="ic"><use href="#i-x"/></svg>';
 
 function openSettings() {
   if (!S) return;
-  mode = 'settings'; view('settings');
+  mode = 'settings'; view('settings'); renderMy(); renderLogos();
   $('seWelcome').hidden = S.configured !== false;
   SE = JSON.parse(JSON.stringify(S.settings));
   renderSettings();
@@ -1092,11 +1111,11 @@ function pdfFooter(doc) {
   doc.setTextColor(0);
 }
 /* Teilen-Menü auf dem Handy (Mail, WhatsApp, Drive, „In Dateien speichern“), sonst normaler Download */
-async function deliverPdf(doc, filename) {
-  const blob = doc.output('blob');
+async function deliverPdf(doc, filename) { return deliverBlob(doc.output('blob'), filename, 'application/pdf'); }
+async function deliverBlob(blob, filename, mime) {
   if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare) {
     try {
-      const file = new File([blob], filename, { type: 'application/pdf' });
+      const file = new File([blob], filename, { type: mime });
       if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: filename }); return 'shared'; }
     } catch (e) { if (e && e.name === 'AbortError') return 'aborted'; }
   }
@@ -1137,54 +1156,232 @@ const alignHF = (right, center) => d => {
   if (right.indexOf(d.column.index) >= 0) d.cell.styles.halign = 'right';
   else if (center.indexOf(d.column.index) >= 0) d.cell.styles.halign = 'center';
 };
-function pdfDone(r) { if (r !== 'aborted') toast(r === 'shared' ? 'PDF erstellt' : 'PDF heruntergeladen'); }
+function pdfDone(r, what) { if (r !== 'aborted') toast((what || 'PDF') + (r === 'shared' ? ' erstellt' : ' heruntergeladen')); }
 
-async function travelPdf() {
-  const jsPDF = await pdfLib();
-  const t = TR.data, days = selDays(), meal = mealOn();
-  const km = days.reduce((s, x) => s + x.km, 0), hrs = days.reduce((s, x) => s + (x.hours || 0), 0);
-  const kmEur = days.reduce((s, x) => s + x.kmEur, 0), bon = days.reduce((s, x) => s + x.bonus, 0), nb = days.filter(x => x.bonus).length;
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Reisekostenabrechnung', 14, 20);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
-  doc.text(['Name: ' + fullNameOf(TR.driver), 'Zeitraum: ' + MONL[TR.m - 1] + ' ' + TR.y + (TR.type ? '   ·   Art: ' + TR.type : ''),
-    'Kilometergeld: ' + dec(t.kmRate) + ' €/km' + (meal ? '  ·  Tagesgeld: ' + eur(t.mealBonus) + ' bei mehr als ' + String(t.mealHours).replace('.', ',') + ' Std.' : '')], 14, 29, { lineHeightFactor: 1.45 });
-  const head = ['Datum', 'Projekt / Ort', 'Start', 'Ende', 'Std.', 'km', 'Km-Geld'].concat(meal ? ['Tagesgeld', 'Gesamt'] : []);
-  const cs = { 0: { cellWidth: 20 }, 2: { halign: 'center', cellWidth: 12 }, 3: { halign: 'center', cellWidth: 12 }, 4: { halign: 'right', cellWidth: 12 },
-    5: { halign: 'right', cellWidth: 16 }, 6: { halign: 'right', cellWidth: 19 } };
-  if (meal) { cs[7] = { halign: 'right', cellWidth: 19 }; cs[8] = { halign: 'right', cellWidth: 20 }; }
-  doc.autoTable({
-    startY: 47, margin: { left: 14, right: 14 }, theme: 'grid',
-    head: [head],
-    body: days.map(x => {
-      const p = x.iso.split('-');
-      return [p[2] + '.' + p[1] + '.' + p[0], x.ort || '–', x.start || '–', x.ende || '–', x.hours == null ? '–' : dec(x.hours), fmt(x.km), eur(x.kmEur)]
-        .concat(meal ? [x.bonus ? eur(x.bonus) : '', eur(x.kmEur + x.bonus)] : []);
-    }),
-    foot: [['Summe', days.length + ' Tage', '', '', dec(hrs), fmt(km) + ' km', eur(kmEur)].concat(meal ? [eur(bon), eur(kmEur + bon)] : [])],
-    styles: { fontSize: 8.5, cellPadding: 1.8, lineColor: [215, 222, 217], lineWidth: 0.2 },
-    headStyles: { fillColor: GREEN, textColor: 255 }, footStyles: { fillColor: LIGHT, textColor: 20, fontStyle: 'bold' },
-    columnStyles: cs,
-    didParseCell: alignHF(meal ? [4, 5, 6, 7, 8] : [4, 5, 6], [2, 3])
-  });
-  let y = doc.lastAutoTable.finalY + 10;
-  if (y > 250) { doc.addPage(); y = 20; }
-  doc.setFontSize(10.5);
-  doc.text('Kilometergeld: ' + fmt(km) + ' km × ' + dec(t.kmRate) + ' € = ' + eur(kmEur), 14, y);
-  if (meal) doc.text('Tagesgeld: ' + nb + ' × ' + eur(t.mealBonus) + ' = ' + eur(bon), 14, y + 6); else y -= 6;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5);
-  doc.text('Erstattungsbetrag: ' + eur(kmEur + bon), 14, y + 14);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
-  doc.text('Bitte den Betrag von ' + eur(kmEur + bon) + ' auf das unten angegebene Konto überweisen.', 14, y + 21);
-  y += 32;
-  if (y > 205) { doc.addPage(); y = 20; }
-  y = formBlock(doc, y, 14, 196);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  y += 18; doc.setDrawColor(120); doc.line(14, y, 90, y); doc.line(120, y, 196, y);
-  doc.text('Datum, Unterschrift', 14, y + 5); doc.text('Geprüft / genehmigt', 120, y + 5);
-  pdfFooter(doc);
-  return deliverPdf(doc, 'Reisekosten_' + TR.y + '-' + pad(TR.m) + (TR.type ? '_' + fileSafe(TR.type) : '') + '_' + fileSafe(TR.driver) + '.pdf');
+const EDR = {"w":[54.0,196.5,42.75,49.5,32.25,53.25,54.0,48.75,57.0,51.75,51.75,61.5],"h":[18.0,13.5,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,17.25,12.75,12.75,12.75,12.75,12.75],"c":[[["0000",0,14,1,"c","b","Einzeldienstreiseabrechnung; Monat: Monat Jahr"],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null]],[["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null]],[["2200",1,10,1,"c","b","Datum"],["1210",1,10,1,"c","b","Dienstreise"],["0200",1,10,1,"c","b","Abfahrt"],["1210",1,10,1,"c","b","Rückkehr"],["0200",1,10,1,"c","b","Std"],["1220",1,10,1,"c","b","Strecke"],["2210",1,10,1,"c","b","Tagegeld"],["0200",1,10,1,"c","b","Ü-Geld"],["1210",1,10,1,"c","b","km-Entsch."],["1210",1,10,1,"c","b","Fahr-"],["0220",1,10,1,"c","b","Sonstige"],["0220",1,10,1,"c","b","Gesamt"]],[["2000",1,10,1,"c","b",null],["1010",1,10,1,"c","b",null],["0000",1,10,1,"c","b","Uhrzeit"],["1010",1,10,1,"c","b","Uhrzeit"],["0000",1,7,1,"c","b",null],["1020",1,10,0,"","b",null],["2010",1,10,0,"","b",null],["0000",1,10,1,"c","b",null],["1010",1,10,1,"c","b",null],["1010",1,10,1,"c","b","scheine"],["0020",1,10,1,"c","b","Kosten"],["0020",1,10,1,"c","b",null]],[["2002",1,10,1,"c","b",null],["1012",1,10,1,"c","b",null],["0002",1,10,1,"c","b",null],["1012",1,10,1,"c","b",null],["0002",1,10,1,"c","b",null],["1022",1,10,1,"c","b",null],["2012",1,10,1,"c","b","Euro"],["0002",1,10,1,"c","b","Euro"],["1012",1,10,1,"c","b","Euro"],["1012",1,10,1,"c","b","Euro"],["0022",1,10,1,"c","b","Euro"],["0022",1,10,1,"c","b","Euro"]],[["2211",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0001",0,10,0,"c","b",null],["1011",0,10,0,"c","b",null],["0001",0,10,0,"c","b",null],["1001",0,10,0,"r","b",null],["2211",0,10,0,"","c",null],["1211",0,10,0,"c","b",null],["1211",0,10,0,"r","b",null],["1211",0,10,0,"r","b",null],["1211",0,10,0,"r","b",null],["1221",0,10,0,"r","b",null]],[["2001",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2011",0,10,0,"","c",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2001",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","c",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2001",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","c",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","b",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"","c",null],["2111",0,10,0,"","b",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["1011",0,10,0,"c","b",null],["1011",0,10,0,"c","b",null],["1011",0,10,0,"c","b",null],["1101",0,10,0,"","c",null],["2111",0,10,0,"","c",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","c",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","c",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","b",null],["0001",0,10,0,"c","b",null],["1110",0,10,0,"","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","c",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["1011",0,10,0,"c","b",null],["1011",0,10,0,"c","b",null],["1011",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"","c",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1011",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2011",0,10,0,"","b",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"r","b",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"r","b",null],["2111",0,10,0,"r","b",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"c","b",null],["2011",0,10,0,"r","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"c","b",null],["2111",0,10,0,"r","b",null],["0001",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["1111",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"c","b",null],["2110",0,10,0,"r","b",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1110",0,10,0,"r","b",null],["1110",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"c","b",null],["2110",0,10,0,"r","b",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1110",0,10,0,"r","b",null],["1110",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2101",0,10,0,"c","b",null],["1111",0,10,0,"","b",null],["0101",0,10,0,"c","b",null],["1111",0,10,0,"c","b",null],["0101",0,10,0,"c","b",null],["1101",0,10,0,"c","b",null],["2110",0,10,0,"r","b",null],["1111",0,10,0,"c","b",null],["1111",0,10,0,"r","b",null],["1110",0,10,0,"r","b",null],["1110",0,10,0,"r","b",null],["0121",0,10,0,"r","b",null]],[["2002",0,10,0,"c","b",null],["1012",0,10,0,"","b",null],["0002",0,10,0,"c","b",null],["1012",0,10,0,"c","b",null],["0002",0,10,0,"c","b",null],["1002",0,10,0,"c","b",null],["2112",0,10,0,"r","b",null],["1112",0,10,0,"c","b",null],["1112",0,10,0,"r","b",null],["1112",0,10,0,"r","b",null],["1112",0,10,0,"r","b",null],["0122",0,10,0,"r","b",null]],[["2002",0,10,1,"","b",null],["0002",0,10,1,"","b",null],["0002",0,10,1,"c","b",null],["0002",0,10,1,"c","b",null],["0002",0,10,1,"c","b",null],["1102",0,10,0,"r","b",null],["2222",0,10,0,"r","b",null],["2222",0,10,0,"r","b",null],["1222",0,10,0,"r","b",null],["2222",0,10,0,"r","b",null],["1222",0,10,0,"r","b",null],["1222",0,10,0,"r","b",null]],[["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,1,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null]],[["0000",0,9,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null]],[["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null]],[["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0001",0,10,0,"c","b",null],["0001",0,10,0,"c","b",null],["0001",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null]],[["0000",0,10,0,"","b",null],["0000",0,10,0,"","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0000",0,10,0,"c","b",null],["0100",0,10,0,"c","b","(Datum, Unterschrift)"],["0100",0,10,0,"","b",null],["0100",0,10,0,"","b",null],["0000",0,10,0,"c","b",null]]]};
+/* Reisekosten im Büro-Formular „Einzeldienstreise“ – als PDF (nachgezeichnet) und als Excel (aus der Vorlage befüllt) */
+const EDR_FIRST = 6, EDR_ROWS = 21;
+const MY_IDS = { street: 'myStreet', city: 'myCity', iban: 'myIban', bic: 'myBic', bank: 'myBank' };
+function myData() { try { return JSON.parse(store.get('fb_my') || '{}') || {}; } catch (e) { return {}; } }
+const num2 = n => (Math.round((n || 0) * 100) / 100).toFixed(2).replace('.', ',');
+function travelCats() { return ((S && S.settings && S.settings.types) || []).filter(t => t.name && (t.travel || +t.kmRate > 0)).map(t => t.name); }
+function defaultLogoCat() { const t = ((S && S.settings && S.settings.types) || []).filter(t => t.name && t.travel)[0]; return t ? t.name : null; }
+const logoKey = c => 'fb_logo_' + c;
+const blobToDataUrl = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Bild konnte nicht gelesen werden')); r.readAsDataURL(b); });
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden')); i.src = src; });
+async function logoFor(cat) {
+  if (!cat) return null;
+  let src = store.get(logoKey(cat));
+  if (src === 'none') return null;
+  if (!src) {
+    if (cat !== defaultLogoCat()) return null;
+    const r = await fetch('logo-oekonzept.jpg'); if (!r.ok) return null;
+    src = await blobToDataUrl(await r.blob());
+  }
+  const img = await loadImg(src);
+  return { data: src, w: img.naturalWidth, h: img.naturalHeight };
 }
+async function imageToJpeg(file) {   // verkleinern, weißer Hintergrund, als JPEG (passt für PDF und Excel)
+  const img = await loadImg(await blobToDataUrl(file));
+  const sc = Math.min(1, 240 / img.naturalHeight, 900 / img.naturalWidth);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * sc)); c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.92);
+}
+function edrData() {
+  const t = TR.data, days = selDays();
+  if (!days.length) throw new Error('Keine Fahrten ausgewählt');
+  if (days.length > EDR_ROWS) throw new Error('Das Formular hat ' + EDR_ROWS + ' Zeilen. Bitte höchstens ' + EDR_ROWS + ' Tage auswählen (Häkchen).');
+  return {
+    days: days, rate: t.kmRate || 0, meal: mealOn(), name: fullNameOf(TR.driver),
+    my: TR.driver === me ? myData() : {},                    // eigene Angaben nur für die eigene Abrechnung
+    title: 'Einzeldienstreiseabrechnung; Monat: ' + MONL[TR.m - 1] + ' ' + TR.y,
+    file: 'Reisekosten_' + TR.y + '-' + pad(TR.m) + (TR.type ? '_' + fileSafe(TR.type) : '') + '_' + fileSafe(TR.driver)
+  };
+}
+
+async function edrPdf() {
+  const D = edrData(), jsPDF = await pdfLib();
+  const logo = await logoFor(TR.type).catch(() => null);
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+  const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
+  const X0 = 19.84, Y0 = 42.52, HM = 22.68, FM = 36.85, RM = 28.35;   // Ränder wie in der Vorlage
+  const xs = [X0]; EDR.w.forEach(w => xs.push(xs[xs.length - 1] + w));
+  const ys = [Y0]; EDR.h.forEach(h => ys.push(ys[ys.length - 1] + h));
+  const val = {}, set = (r, c, v) => { val[r + ',' + c] = v; };
+  set(1, 0, D.title); set(4, 8, num2(D.rate));
+  let sF = 0, sG = 0, sI = 0, sL = 0;
+  for (let i = 0; i < EDR_ROWS; i++) {
+    const r = EDR_FIRST + i, x = D.days[i];
+    let G = 0, I = 0;
+    if (x) {
+      const p = x.iso.split('-');
+      set(r, 0, p[2] + '.' + p[1] + '.' + p[0]); set(r, 1, x.ort || ''); set(r, 2, x.start || ''); set(r, 3, x.ende || '');
+      set(r, 4, x.hours == null ? '' : dec(x.hours)); set(r, 5, num2(x.km));
+      G = D.meal ? (x.bonus || 0) : 0; if (G) set(r, 6, num2(G));
+      I = x.km * D.rate; sF += x.km; sG += G;
+    }
+    sI += I; sL += G + I;
+    set(r, 8, num2(I)); set(r, 11, num2(G + I));
+  }
+  [[5, sF], [6, sG], [7, 0], [8, sI], [9, 0], [10, 0], [11, sL]].forEach(a => set(27, a[0], num2(a[1])));
+  const C = (r, c) => EDR.c[r - 1][c], bw = k => [0, 0.5, 1.25][+k];
+  // graue Flächen
+  doc.setFillColor(192, 192, 192);
+  for (let r = 1; r <= EDR.h.length; r++) for (let c = 0; c < 12; c++) if (C(r, c)[1]) doc.rect(xs[c], ys[r - 1], EDR.w[c], EDR.h[r - 1], 'F');
+  // Rahmen (gemeinsame Kanten: die dickere Linie gewinnt)
+  doc.setDrawColor(0); doc.setLineCap('square');
+  for (let r = 1; r <= EDR.h.length; r++) for (let k = 0; k <= 12; k++) {
+    const w = Math.max(k > 0 ? bw(C(r, k - 1)[0][2]) : 0, k < 12 ? bw(C(r, k)[0][0]) : 0);
+    if (w) { doc.setLineWidth(w); doc.line(xs[k], ys[r - 1], xs[k], ys[r]); }
+  }
+  for (let r = 1; r <= EDR.h.length + 1; r++) for (let c = 0; c < 12; c++) {
+    const w = Math.max(r > 1 ? bw(C(r - 1, c)[0][3]) : 0, r <= EDR.h.length ? bw(C(r, c)[0][1]) : 0);
+    if (w) { doc.setLineWidth(w); doc.line(xs[c], ys[r - 1], xs[c + 1], ys[r - 1]); }
+  }
+  // Text
+  for (let r = 1; r <= EDR.h.length; r++) for (let c = 0; c < 12; c++) {
+    const cl = C(r, c), k = r + ',' + c;
+    let t = k in val ? val[k] : cl[6];
+    if (t == null || t === '') continue;
+    t = String(t);
+    const sz = cl[2], x0 = xs[c], x1 = (r === 1 && c === 0) ? xs[12] : (r === 32 && c === 8) ? xs[11] : xs[c + 1];
+    doc.setFont('helvetica', cl[3] ? 'bold' : 'normal'); doc.setFontSize(sz);
+    const maxW = x1 - x0 - 3;
+    while (t.length > 1 && doc.getTextWidth(t) > maxW) t = t.slice(0, -2) + '…';
+    const h = cl[4] || (/^-?[\d.,]+$/.test(t) ? 'r' : 'l');
+    const top = ys[r - 1], bot = ys[r];
+    const y = cl[5] === 'c' ? (top + bot) / 2 + sz * 0.35 : cl[5] === 't' ? top + sz * 0.95 : bot - sz * 0.24;
+    if (h === 'c') doc.text(t, (x0 + x1) / 2, y, { align: 'center' });
+    else if (h === 'r') doc.text(t, x1 - 2, y, { align: 'right' });
+    else doc.text(t, x0 + 2, y);
+  }
+  // Kopfzeile links: Name und Anschrift als ausfüllbare Felder, rechts das Logo
+  const field = (name, x, base, w, value) => {
+    if (!value) { doc.setDrawColor(185); doc.setLineWidth(0.4); doc.line(x, base + 2, x + w, base + 2); doc.setDrawColor(0); }
+    const f = new doc.AcroFormTextField();
+    f.fieldName = name; f.Rect = [x - 1, base - 9.5, w + 2, 12.5]; f.fontSize = 10; f.fontName = 'helvetica'; f.fontStyle = 'bold'; f.value = value || '';
+    doc.addField(f);
+  };
+  const lh = 11.5, hb = HM + 9;
+  field('Name', X0, hb, 185, D.name);
+  field('Strasse_Hausnummer', X0, hb + lh, 185, D.my.street);
+  field('PLZ_Ort', X0, hb + 2 * lh, 185, D.my.city);
+  if (logo) {
+    const h = 35.25, w = Math.min(170, h * logo.w / logo.h);
+    doc.addImage(logo.data, 'JPEG', PW - RM - w, HM, w, w === 170 ? 170 * logo.h / logo.w : h);
+  }
+  // Fußzeile links: Bankverbindung
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+  const fb = PH - FM - 2.5 - 2 * lh;
+  [['IBAN', 'IBAN', D.my.iban], ['BIC', 'BIC', D.my.bic], ['Bank', 'Bank', D.my.bank]].forEach((a, i) => {
+    const y = fb + i * lh; doc.text(a[0], X0, y);
+    const lw = doc.getTextWidth(a[0]) + 4;
+    field(a[1], X0 + lw, y, 210 - lw, a[2]);
+  });
+  return deliverPdf(doc, D.file + '.pdf');
+}
+
+let zipP = null;
+const jszip = () => zipP = zipP || loadScript('jszip.min.js').then(() => window.JSZip, e => { zipP = null; throw new Error('Excel-Modul konnte nicht geladen werden. Bist du online?'); });
+async function edrXlsx() {
+  const D = edrData(), JSZip = await jszip();
+  const logo = await logoFor(TR.type).catch(() => null);
+  const res = await fetch('reisekosten-vorlage.xlsx');
+  if (!res.ok) throw new Error('Die Excel-Vorlage fehlt in der App (reisekosten-vorlage.xlsx).');
+  const zip = await JSZip.loadAsync(await res.arrayBuffer());
+  const P = 'xl/worksheets/sheet2.xml';
+  const xd = new DOMParser().parseFromString(await zip.file(P).async('string'), 'application/xml');
+  const NS = xd.documentElement.namespaceURI, el = n => xd.createElementNS(NS, n);
+  const colIdx = ref => ref.replace(/\d+/g, '').split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+  const cells = {};
+  Array.from(xd.getElementsByTagNameNS(NS, 'c')).forEach(c => { cells[c.getAttribute('r')] = c; });
+  const cell = ref => {
+    if (cells[ref]) return cells[ref];
+    const rn = +ref.replace(/[A-Z]+/, ''), row = Array.from(xd.getElementsByTagNameNS(NS, 'row')).filter(x => +x.getAttribute('r') === rn)[0];
+    const c = el('c'); c.setAttribute('r', ref);
+    const after = Array.from(row.children).filter(x => colIdx(x.getAttribute('r')) > colIdx(ref))[0];
+    row.insertBefore(c, after || null); cells[ref] = c; return c;
+  };
+  const clear = c => { while (c.firstChild) c.removeChild(c.firstChild); c.removeAttribute('t'); return c; };
+  const num = (ref, n) => { const c = clear(cell(ref)), v = el('v'); v.textContent = String(n); c.appendChild(v); };
+  const str = (ref, t) => { const c = clear(cell(ref)); if (t == null || t === '') return; c.setAttribute('t', 'inlineStr'); const is = el('is'), e = el('t'); e.textContent = t; is.appendChild(e); c.appendChild(is); };
+  const fx = (ref, f) => { const c = clear(cell(ref)), e = el('f'); e.textContent = f; c.appendChild(e); };
+  const serial = iso => { const p = iso.split('-'); return (Date.UTC(+p[0], +p[1] - 1, +p[2]) - Date.UTC(1899, 11, 30)) / 86400000; };
+  const tod = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? (+m[1] * 60 + +m[2]) / 1440 : null; };
+  const rate = Math.round(D.rate * 10000) / 10000;
+  str('A1', D.title); num('I4', rate);
+  for (let i = 0; i < EDR_ROWS; i++) {
+    const r = EDR_FIRST + i, x = D.days[i];
+    if (x) {
+      num('A' + r, serial(x.iso)); str('B' + r, x.ort || '');
+      const a = tod(x.start), b = tod(x.ende);
+      if (a != null) num('C' + r, a); else clear(cell('C' + r));
+      if (b != null) num('D' + r, b); else clear(cell('D' + r));
+      str('E' + r, x.hours == null ? '' : dec(x.hours));        // Spalte ist in der Vorlage als Text formatiert
+      num('F' + r, x.km);
+      const G = D.meal ? (x.bonus || 0) : 0;
+      if (G) num('G' + r, G); else clear(cell('G' + r));
+    } else ['A', 'B', 'C', 'D', 'E', 'F', 'G'].forEach(c => clear(cell(c + r)));
+    ['H', 'J', 'K'].forEach(c => clear(cell(c + r)));
+    fx('I' + r, 'SUM(F' + r + '*' + rate + ')');
+    fx('L' + r, 'SUM(G' + r + '+H' + r + '+I' + r + '+J' + r + '+K' + r + ')');
+  }
+  ['F', 'G', 'H', 'I', 'J', 'K', 'L'].forEach(c => { const e = cell(c + '27'); Array.from(e.getElementsByTagNameNS(NS, 'v')).forEach(v => v.remove()); });   // Excel rechnet beim Öffnen neu
+  const amp = t => String(t || '').replace(/&/g, '&&');
+  const hd = xd.getElementsByTagNameNS(NS, 'oddHeader')[0], ft = xd.getElementsByTagNameNS(NS, 'oddFooter')[0];
+  hd.textContent = '&L&"Arial,Fett"' + amp(D.name) + '\n' + amp(D.my.street || 'Straße Hausnummer') + '\n' + amp(D.my.city || 'PLZ Ort') + (logo ? '&R&G' : '');
+  ft.textContent = '&L&"Arial,Fett"IBAN ' + amp(D.my.iban || 'DEXXXXXXXX') + '\nBIC' + (D.my.bic ? ' ' + amp(D.my.bic) : '') + '\n' + amp(D.my.bank || 'BANK');
+  let out = new XMLSerializer().serializeToString(xd);
+  if (!/^<\?xml/.test(out)) out = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + out;
+  zip.file(P, out);
+  if (logo) {
+    zip.file('xl/media/image1.jpeg', logo.data.split(',')[1], { base64: true });
+    const h = 35.25, w = Math.round(Math.min(170, h * logo.w / logo.h) * 100) / 100, hh = w >= 170 ? Math.round(170 * logo.h / logo.w * 100) / 100 : h;
+    const V = 'xl/drawings/vmlDrawing2.vml';
+    zip.file(V, (await zip.file(V).async('string')).replace(/width:[\d.]+pt;height:[\d.]+pt/, 'width:' + w + 'pt;height:' + hh + 'pt'));
+  }
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return deliverBlob(blob, D.file + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+/* Einstellungen: eigene Angaben (nur auf dem Gerät) und Logos */
+function renderMy() {
+  const m = myData();
+  $('myTitle').textContent = 'Meine Angaben für Reisekosten' + (me ? ' (' + me + ')' : '');
+  Object.keys(MY_IDS).forEach(k => { $(MY_IDS[k]).value = m[k] || ''; });
+}
+Object.keys(MY_IDS).forEach(k => $(MY_IDS[k]).addEventListener('input', () => {
+  const m = {}; Object.keys(MY_IDS).forEach(j => { const v = $(MY_IDS[j]).value.trim(); if (v) m[j] = v; });
+  store.set('fb_my', JSON.stringify(m));
+}));
+function renderLogos() {
+  const cats = travelCats(), box = $('seLogos');
+  if (!cats.length) { box.innerHTML = '<div class="hint">Noch keine Kategorie für Reisekosten.</div>'; return; }
+  box.innerHTML = cats.map((c, i) => {
+    const st = store.get(logoKey(c)), def = c === defaultLogoCat();
+    return '<div class="lrow"><b>' + esc(c) + '</b><span class="lprev" id="lp' + i + '"><small class="hint">…</small></span>' +
+      '<label class="mini">Bild wählen<input type="file" accept="image/*" data-i="' + i + '" hidden></label>' +
+      (st === 'none' ? (def ? '<button type="button" class="mini" data-d="' + i + '">Büro-Logo</button>' : '') : (st || def) ? '<button type="button" class="mini" data-x="' + i + '">Entfernen</button>' : '') + '</div>';
+  }).join('');
+  cats.forEach((c, i) => logoFor(c).then(l => { const e = $('lp' + i); if (e) e.innerHTML = l ? '<img alt="" src="' + l.data + '">' : '<small class="hint" style="margin:0">kein Logo</small>'; }).catch(() => {}));
+}
+$('seLogos').addEventListener('change', async e => {
+  const inp = e.target.closest('input[type=file]'); if (!inp || !inp.files[0]) return;
+  const c = travelCats()[+inp.dataset.i];
+  try {
+    const data = await imageToJpeg(inp.files[0]);
+    store.set(logoKey(c), data);
+    if (store.get(logoKey(c)) !== data) throw new Error('Das Bild ist zu groß zum Speichern.');
+    renderLogos(); toast('Logo für ' + c + ' gespeichert');
+  } catch (err) { toast(err.message || String(err), true); }
+});
+$('seLogos').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = travelCats()[+(b.dataset.x || b.dataset.d)];
+  if (b.dataset.x != null) store.set(logoKey(c), 'none'); else { try { localStorage.removeItem(logoKey(c)); } catch (er) {} }
+  renderLogos();
+});
 
 async function exportPdf(t) {
   const jsPDF = await pdfLib();
@@ -1229,7 +1426,13 @@ async function exportPdf(t) {
 $('tPdf').onclick = async () => {
   if (!selDays().length) return toast('Keine Fahrten ausgewählt', true);
   const b = $('tPdf'), label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>Erstelle PDF …';
-  try { pdfDone(await travelPdf()); } catch (err) { toast(err.message || String(err), true); }
+  try { pdfDone(await edrPdf()); } catch (err) { toast(err.message || String(err), true); }
+  finally { b.disabled = false; b.textContent = label; }
+};
+$('tXlsx').onclick = async () => {
+  if (!selDays().length) return toast('Keine Fahrten ausgewählt', true);
+  const b = $('tXlsx'), label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span>Erstelle Excel …';
+  try { pdfDone(await edrXlsx(), 'Excel-Datei'); } catch (err) { toast(err.message || String(err), true); }
   finally { b.disabled = false; b.textContent = label; }
 };
 
