@@ -1172,12 +1172,7 @@ const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onlo
 async function logoFor(cat) {
   if (!cat) return null;
   let src = store.get(logoKey(cat));
-  if (src === 'none') return null;
-  if (!src) {
-    if (cat !== defaultLogoCat()) return null;
-    const r = await fetch('logo-oekonzept.jpg'); if (!r.ok) return null;
-    src = await blobToDataUrl(await r.blob());
-  }
+  if (!src || src === 'none') return null;   // Logos lädt jede Person selbst hoch (Einstellungen), nichts Öffentliches im Repository
   const img = await loadImg(src);
   return { data: src, w: img.naturalWidth, h: img.naturalHeight };
 }
@@ -1362,7 +1357,7 @@ function renderLogos() {
     const st = store.get(logoKey(c)), def = c === defaultLogoCat();
     return '<div class="lrow"><b>' + esc(c) + '</b><span class="lprev" id="lp' + i + '"><small class="hint">…</small></span>' +
       '<label class="mini">Bild wählen<input type="file" accept="image/*" data-i="' + i + '" hidden></label>' +
-      (st === 'none' ? (def ? '<button type="button" class="mini" data-d="' + i + '">Büro-Logo</button>' : '') : (st || def) ? '<button type="button" class="mini" data-x="' + i + '">Entfernen</button>' : '') + '</div>';
+      ((st && st !== 'none') ? '<button type="button" class="mini" data-x="' + i + '">Entfernen</button>' : '') + '</div>';
   }).join('');
   cats.forEach((c, i) => logoFor(c).then(l => { const e = $('lp' + i); if (e) e.innerHTML = l ? '<img alt="" src="' + l.data + '">' : '<small class="hint" style="margin:0">kein Logo</small>'; }).catch(() => {}));
 }
@@ -1379,7 +1374,7 @@ $('seLogos').addEventListener('change', async e => {
 $('seLogos').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const c = travelCats()[+(b.dataset.x || b.dataset.d)];
-  if (b.dataset.x != null) store.set(logoKey(c), 'none'); else { try { localStorage.removeItem(logoKey(c)); } catch (er) {} }
+  try { localStorage.removeItem(logoKey(c)); } catch (er) {}
   renderLogos();
 });
 
