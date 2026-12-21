@@ -49,6 +49,11 @@ h2{margin:10px 0 18px;font-size:28px;line-height:1.1;font-weight:800;letter-spac
 .primary{background:var(--gb);color:#fff;box-shadow:0 8px 20px color-mix(in srgb,var(--gb) 35%,transparent)}
 .secondary{background:var(--card);color:var(--tx);border:1px solid var(--line);box-shadow:var(--sh)}
 .secondary .ic{color:var(--g)}
+.qbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fdf2e3;color:#7a3d00;border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:14px;font-weight:600}
+.qbar[hidden]{display:none}
+.qbar button{border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:4px;white-space:nowrap}
+@media (prefers-color-scheme:dark){.qbar{background:#3a2a12;color:#f5c98a}}
+.wait{color:#a65300;font-weight:600}
 .link{background:none;border:0;color:var(--mu);text-decoration:underline;text-underline-offset:3px;padding:10px;width:100%}
 .btn:disabled{opacity:.55}
 ul{list-style:none;padding:0;margin:0}
@@ -171,6 +176,7 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
       <div class="label">Kilometerstand</div>
       <div class="big" id="lastKm"><span class="spin"></span></div>
     </div>
+    <div class="qbar" id="qbar" hidden></div>
     <div class="card open" id="openBox" hidden></div>
     <button class="btn primary" id="bStart" hidden><svg class="ic"><use href="#i-play"/></svg>Losfahren</button>
     <button class="btn primary" id="bEnd" hidden><svg class="ic"><use href="#i-flag"/></svg>Angekommen</button>
@@ -284,7 +290,7 @@ nav.tabs button.on span{background:var(--g2);color:var(--g)}
 
 <script>
 const $ = id => document.getElementById(id);
-let S = null, mode = null, me = null;
+let S = null, SRV = null, mode = null, me = null;
 const sel = { driver: null, art: null };
 
 const store = {
@@ -302,15 +308,115 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 async function call(fn, ...args) {
   const api = store.get('fb_api'), key = store.get('fb_key');
   if (!api || !key) throw new Error('App ist noch nicht verbunden.');
-  let res;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+  let res, j;
   try {
-    res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: key, fn: fn, args: args }), redirect: 'follow' });
-  } catch (e) { throw new Error('Keine Verbindung zum Server. Bist du online?'); }
-  let j;
-  try { j = await res.json(); } catch (e) { throw new Error('Unerwartete Antwort vom Server. Ist die Bereitstellung auf „Ausführen als: Ich“ und „Zugriff: Jeder“ gestellt?'); }
+    try {
+      res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: key, fn: fn, args: args }), redirect: 'follow', signal: ctl.signal });
+    } catch (e) { throw netErr(e && e.name === 'AbortError' ? 'Der Server antwortet gerade nicht (Zeitüberschreitung).' : 'Keine Verbindung zum Server. Bist du online?'); }
+    try { j = await res.json(); } catch (e) {
+      if (e && e.name === 'AbortError') throw netErr('Der Server antwortet gerade nicht (Zeitüberschreitung).');
+      if (res.status >= 500 || res.status === 429) throw netErr('Der Server ist gerade überlastet.');
+      throw new Error('Unerwartete Antwort vom Server. Ist die Bereitstellung auf „Ausführen als: Ich“ und „Zugriff: Jeder“ gestellt?');
+    }
+  } finally { clearTimeout(tm); }
   if (!j.ok) throw new Error(j.error || 'Unbekannter Fehler');
-  return j.result;
+  const r = j.result, st = r && r.recent ? r : (r && r.state && r.state.recent ? r.state : null);
+  if (st) { SRV = st; store.set('fb_state', JSON.stringify(st)); }   // letzter bekannter Stand → App öffnet sofort, auch offline
+  return r;
 }
+function netErr(m) { const e = new Error(m); e.net = true; return e; }
+
+/* ---------- Warteschlange ----------
+   Fahrtbeginn und gespeicherte Fahrten landen zuerst auf dem Handy und werden dann übertragen.
+   Ohne Netz bleiben sie liegen und gehen raus, sobald wieder Verbindung da ist. */
+const Q = {
+  get() { try { return JSON.parse(store.get('fb_queue') || '[]'); } catch (e) { return []; } },
+  set(q) { store.set('fb_queue', JSON.stringify(q)); },
+  add(op) { const q = Q.get(); op.id = Date.now() + '-' + Math.random().toString(36).slice(2, 7); q.push(op); Q.set(q); },
+  drop(id) { Q.set(Q.get().filter(o => o.id !== id)); }
+};
+const isoToDe = v => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : v; };
+function localStart() { try { return JSON.parse(store.get('fb_ostart') || 'null'); } catch (e) { return null; } }
+
+/* Serverstand + noch nicht übertragene Einträge = das, was die App anzeigt */
+function withPending(st) {
+  const x = JSON.parse(JSON.stringify(st)), n = (st.recent || []).length || 3;
+  x.recent = x.recent || [];
+  const ls = localStart();   // echte Startzeit, falls der Start erst später bei Google ankam
+  if (x.open && ls && ls.sheet === x.open.sheet && ls.row === x.open.row && ls.kmStart === x.open.kmStart) { x.open.date = ls.date; x.open.startTime = ls.startTime; }
+  Q.get().forEach(op => {
+    const p = op.p;
+    if (op.fn === 'start') {
+      if (!x.open) x.open = { driver: p.driver, kmStart: p.kmStart, date: p.date, startTime: p.startTime, pending: true };
+      x.lastKm = Math.max(x.lastKm || 0, p.kmStart);
+    } else if (op.fn === 'finish') {
+      if (p.openRow && x.open && x.open.sheet === p.openSheet && x.open.row === p.openRow) x.open = null;
+      x.lastKm = Math.max(x.lastKm || 0, p.kmEnde);
+      x.recent.unshift({ date: isoToDe(p.date), driver: p.driver, art: p.art, zweck: p.zweck, km: p.kmEnde - p.kmStart, pending: true });
+    }
+  });
+  x.recent = x.recent.slice(0, n);
+  return x;
+}
+
+async function sendOp(op) {
+  const p = op.p;
+  if (op.fn === 'start') {
+    try { await call('startRide', { driver: p.driver, kmStart: p.kmStart }); }
+    catch (err) {
+      if (err.net || !/läuft bereits/.test(err.message)) throw err;
+      const st = await call('getState');                       // vielleicht kam der Start schon an, nur die Antwort ging verloren
+      if (!(st.open && st.open.kmStart === p.kmStart && st.open.driver === p.driver)) throw err;
+    }
+    if (SRV && SRV.open) store.set('fb_ostart', JSON.stringify({ sheet: SRV.open.sheet, row: SRV.open.row, kmStart: SRV.open.kmStart, date: p.date, startTime: p.startTime }));
+    return;
+  }
+  if (op.tried && !p.openRow) {                                // schon eingetragen? Dann nicht doppelt
+    const st = await call('getState');
+    if ((st.lastKm || 0) >= p.kmEnde && st.recent.some(r => r.date === isoToDe(p.date) && r.driver === p.driver && r.km === p.kmEnde - p.kmStart)) return;
+  }
+  try { await call('finishRide', p); }
+  catch (err) {
+    if (err.net) throw err;
+    if (op.tried && p.openRow && /inzwischen geändert/.test(err.message)) { await call('getState'); return; }   // war schon gespeichert
+    if (!p.openRow && /läuft noch eine gestartete/.test(err.message)) {             // Start kam kurz vorher noch an → diese Zeile ergänzen
+      const st = await call('getState');
+      if (st.open && st.open.kmStart === p.kmStart && st.open.driver === p.driver) { await call('finishRide', Object.assign({}, p, { openSheet: st.open.sheet, openRow: st.open.row })); return; }
+    }
+    throw err;
+  }
+}
+
+let flushing = false, flushTimer = null;
+async function flush(manual) {
+  if (flushing) return;
+  flushing = true; renderQbar();
+  let changed = false, netFail = false;
+  try {
+    for (const op of Q.get()) {
+      if (!Q.get().some(o => o.id === op.id)) continue;          // inzwischen verworfen
+      try { await sendOp(op); Q.drop(op.id); changed = true; }
+      catch (err) {
+        if (err.net) { netFail = true; const q = Q.get(), o = q.find(z => z.id === op.id); if (o) { o.tried = true; Q.set(q); } break; }
+        Q.drop(op.id); changed = true;
+        const p = op.p;
+        toast((op.fn === 'start' ? 'Fahrtbeginn (' + fmt(p.kmStart) + ' km)' : 'Fahrt ' + fmt(p.kmStart) + '–' + fmt(p.kmEnde) + ' km') + ' nicht übertragen: ' + err.message, true);
+      }
+    }
+  } finally { flushing = false; }
+  if (changed && SRV) { S = withPending(SRV); if (!mode) renderHome(); }
+  clearTimeout(flushTimer);
+  if (Q.get().length) flushTimer = setTimeout(() => flush(), netFail ? 20000 : 3000);
+  if (manual) toast(netFail ? 'Noch keine Verbindung – die App versucht es weiter.' : 'Alles übertragen', netFail);
+  renderQbar();
+}
+function renderQbar() {
+  const b = $('qbar'), n = Q.get().length;
+  b.hidden = !n;
+  if (n) b.innerHTML = '<span>' + (n === 1 ? '1 Eintrag wartet' : n + ' Einträge warten') + ' auf Übertragung</span><button type="button">' + (flushing ? 'Sende …' : 'Jetzt senden') + '</button>';
+}
+$('qbar').onclick = e => { if (e.target.closest('button')) flush(true); };
 const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
 function toast(msg, err) {
   const t = $('toast');
@@ -345,16 +451,17 @@ function view(name) {
   window.scrollTo(0, 0);
 }
 function renderHome() {
-  mode = null; view('home');
+  if (SRV) S = withPending(SRV);
+  mode = null; view('home'); renderQbar();
   $('lastKm').textContent = S.lastKm ? fmt(S.lastKm) + ' km' : '–';
   const o = S.open;
   $('openBox').hidden = !o; $('bEnd').hidden = !o; $('bCancel').hidden = !o;
   $('bStart').hidden = !!o; $('bLate').hidden = !!o;
   if (o) $('openBox').innerHTML = '<div class="label">Fahrt läuft</div><b>' + esc(o.driver) + '</b> · seit ' +
-    esc(o.startTime || '?') + ' Uhr<br>Start bei ' + fmt(o.kmStart) + ' km';
+    esc(o.startTime || '?') + ' Uhr<br>Start bei ' + fmt(o.kmStart) + ' km' + (o.pending ? '<br><small class="wait">noch nicht übertragen</small>' : '');
   $('recent').innerHTML = S.recent.length ? S.recent.map(r =>
     '<li><span class="rk">' + (r.km != null ? fmt(r.km) : '–') + '<small>km</small></span><span><b>' + esc(r.art) + '</b> · ' + esc(r.driver) +
-    '<br><small>' + esc(r.date) + (r.zweck ? ' · ' + esc(r.zweck) : '') + '</small></span></li>').join('')
+    '<br><small>' + esc(r.date) + (r.zweck ? ' · ' + esc(r.zweck) : '') + (r.pending ? ' · <span class="wait">wartet</span>' : '') + '</small></span></li>').join('')
     : '<li><small>Noch keine Fahrten</small></li>';
 }
 
@@ -504,21 +611,20 @@ $('bSave').onclick = async () => {
       if (!sel.art) throw new Error('Bitte Art der Fahrt wählen');
       if (ke - ks > S.maxTrip && !confirm(fmt(ke - ks) + ' km – stimmt das?')) return;
     }
-    btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Speichere …';
     if (mode === 'start') {
-      S = await call('startRide', { driver: sel.driver, kmStart: ks });
+      Q.add({ fn: 'start', p: { driver: sel.driver, kmStart: ks, date: today(), startTime: nowTime() } });
       toast('Gute Fahrt! Start bei ' + fmt(ks) + ' km');
     } else {
-      const o = mode === 'end' ? S.open : null;
-      const r = await call('finishRide', {
+      const o = mode === 'end' ? S.open : null, real = o && !o.pending;
+      if (o && o.pending) Q.set(Q.get().filter(x => x.fn !== 'start'));   // Start noch nicht übertragen → als ganze Fahrt senden
+      Q.add({ fn: 'finish', p: {
         driver: sel.driver, art: sel.art, zweck: $('zweck').value.trim(), kmStart: ks, kmEnde: ke,
         date: $('date').value, startTime: $('tStart').value, endTime: $('tEnd').value,
-        openSheet: o ? o.sheet : null, openRow: o ? o.row : null
-      });
-      S = r.state;
-      toast('Gespeichert: ' + fmt(r.saved.km) + ' km · ' + r.saved.art);
+        openSheet: real ? o.sheet : null, openRow: real ? o.row : null
+      } });
+      toast('Gespeichert: ' + fmt(ke - ks) + ' km · ' + sel.art);
     }
-    renderHome();
+    renderHome(); flush();
   } catch (err) {
     toast(err.message || String(err), true);
   } finally {
@@ -528,7 +634,8 @@ $('bSave').onclick = async () => {
 
 $('bCancel').onclick = async () => {
   if (!confirm('Gestartete Fahrt wirklich verwerfen?')) return;
-  try { S = await call('cancelRide', { sheet: S.open.sheet, row: S.open.row }); renderHome(); toast('Fahrt verworfen'); }
+  if (S.open.pending) { Q.set(Q.get().filter(x => x.fn !== 'start')); renderHome(); toast('Fahrt verworfen'); return; }
+  try { await call('cancelRide', { sheet: S.open.sheet, row: S.open.row }); renderHome(); toast('Fahrt verworfen'); }
   catch (err) { toast(err.message || String(err), true); }
 };
 $('brand').onclick = () => { if (S) { renderHome(); window.scrollTo(0, 0); } };
@@ -946,7 +1053,7 @@ $('seSave').onclick = async () => {
   collectSettings();
   const btn = $('seSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Speichere …';
   try {
-    S = await call('saveSettings', SE);
+    await call('saveSettings', SE); S = withPending(SRV);
     if (me && S.drivers.indexOf(me) < 0) { me = null; $('whoName').textContent = 'Wer?'; }
     renderHome();
     toast('Einstellungen gespeichert');
@@ -1153,12 +1260,10 @@ async function handleNfc() {
     openForm('end');
     $('ocr').textContent = '👆 Jetzt den Tacho fotografieren.';
   } else if (S.lastKm) {
-    try {
-      const km = S.lastKm;
-      S = await call('startRide', { driver: me, kmStart: km });
-      renderHome();
-      toast('Gute Fahrt! Start bei ' + fmt(km) + ' km');
-    } catch (err) { toast(err.message || String(err), true); }
+    const km = S.lastKm;
+    Q.add({ fn: 'start', p: { driver: me, kmStart: km, date: today(), startTime: nowTime() } });
+    renderHome(); flush();
+    toast('Gute Fahrt! Start bei ' + fmt(km) + ' km');
   } else {
     openForm('start');
   }
@@ -1197,26 +1302,35 @@ $('seNfc').onclick = async () => {
   toast(await copyText(appUrl() + '?nfc=1') ? 'NFC-Link kopiert – mit „NFC Tools“ auf den Sticker schreiben' : 'Kopieren hat nicht geklappt', false);
 };
 $('seLogout').onclick = () => {
-  if (!confirm('Dieses Gerät abmelden? Zum erneuten Verbinden brauchst du den Einrichtungslink oder den Zugangsschlüssel.')) return;
-  try { localStorage.removeItem('fb_api'); localStorage.removeItem('fb_key'); } catch (e) {}
-  S = null; mode = 'setup'; view('setup');
+  if (!confirm((Q.get().length ? 'Achtung: ' + Q.get().length + ' Eintrag/Einträge wurden noch nicht übertragen und gehen verloren.\n\n' : '') + 'Dieses Gerät abmelden? Zum erneuten Verbinden brauchst du den Einrichtungslink oder den Zugangsschlüssel.')) return;
+  try { ['fb_api', 'fb_key', 'fb_state', 'fb_queue', 'fb_ostart'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  S = SRV = null; mode = 'setup'; view('setup');
 };
 
+function boot(st, cached) {
+  SRV = st; S = withPending(st);
+  me = store.get('fb_me'); if (me && S.drivers.indexOf(me) < 0) me = null;
+  $('whoName').textContent = me || 'Wer?';
+  if (S.configured === false) { if (!cached && !mode) openSettings(); return; }   // neue Tabelle: zuerst Personen und Sätze festlegen
+  if (!mode) renderHome();
+  if (!me && $('pick').hidden) askWho();
+  if (!cached) checkNfc();
+}
 async function load() {
   if (!store.get('fb_api') || !store.get('fb_key')) { mode = 'setup'; view('setup'); return; }
+  if (!S) { try { const c = JSON.parse(store.get('fb_state') || 'null'); if (c && c.recent) boot(c, true); } catch (e) {} }   // sofort anzeigen
   try {
-    S = await call('getState');
-    me = store.get('fb_me'); if (me && S.drivers.indexOf(me) < 0) me = null;
-    $('whoName').textContent = me || 'Wer?';
-    if (S.configured === false && !mode) { openSettings(); }   // neue Tabelle: zuerst Personen und Sätze festlegen
-    else {
-      if (!mode) renderHome();
-      if (!me) askWho();
-      checkNfc();
-    }
+    boot(await call('getState'), false);   // aktueller Stand – weckt das Skript gleich mit auf
+    flush();
     if (store.get('fb_reg') !== appUrl()) call('registerApp', appUrl()).then(() => store.set('fb_reg', appUrl())).catch(() => {});
   } catch (err) {
     const msg = err.message || String(err);
+    if (err.net && S) {                    // offline: mit dem gespeicherten Stand weiterarbeiten
+      renderQbar(); checkNfc();
+      clearTimeout(flushTimer); flushTimer = setTimeout(() => flush(), 20000);
+      toast('Gerade keine Verbindung – Einträge werden gespeichert und später übertragen.');
+      return;
+    }
     if (/Zugangsschlüssel/.test(msg)) {           // Schlüssel falsch oder erneuert → neu verbinden
       try { localStorage.removeItem('fb_key'); } catch (e) {}
       $('suApi').value = store.get('fb_api') || '';
@@ -1227,6 +1341,7 @@ async function load() {
     toast(msg, true);
   }
 }
+window.addEventListener('online', () => flush());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !mode) load(); });
 window.addEventListener('hashchange', () => { if (/^#setup=/.test(location.hash)) { readSetupLink(); mode = null; load(); } });
 readSetupLink();
